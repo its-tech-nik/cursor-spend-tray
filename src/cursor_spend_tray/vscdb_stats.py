@@ -130,9 +130,7 @@ def _period_from_ms(
         dt = datetime.fromtimestamp(float(ms) / 1000.0, tz=timezone.utc)
     except (OverflowError, OSError, ValueError):
         return None
-    return period_start_for(
-        dt, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    return period_start_for(dt, renewal_day=renewal_day, renewal_time=renewal_time)
 
 
 def _period_from_iso(
@@ -152,9 +150,7 @@ def _period_from_iso(
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return period_start_for(
-        dt, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    return period_start_for(dt, renewal_day=renewal_day, renewal_time=renewal_time)
 
 
 def _period_from_day_key(
@@ -168,9 +164,7 @@ def _period_from_day_key(
         d = date.fromisoformat(day_key[:10])
     except ValueError:
         return None
-    return period_start_for(
-        d, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    return period_start_for(d, renewal_day=renewal_day, renewal_time=renewal_time)
 
 
 def _pct(num: int, den: int) -> int | None:
@@ -305,9 +299,7 @@ def collect_vscdb_habits_preview(
         return VscdbHabitsPreview.unavailable("No state.vscdb found")
 
     if use_cache:
-        cached = _load_cache(
-            path, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        cached = _load_cache(path, renewal_day=renewal_day, renewal_time=renewal_time)
         if cached is not None:
             return cached
 
@@ -461,9 +453,7 @@ def collect_vscdb_habits_preview(
                 tool_completed=tool_done,
                 tool_error=tool_err,
                 tool_cancelled=tool_cancel,
-                tool_error_rate_pct=_pct(
-                    tool_err, tool_done + tool_err + tool_cancel
-                ),
+                tool_error_rate_pct=_pct(tool_err, tool_done + tool_err + tool_cancel),
                 tab_suggested=b["tab_suggested"],
                 tab_accepted=b["tab_accepted"],
                 composer_suggested=suggested,
@@ -486,7 +476,5 @@ def collect_vscdb_habits_preview(
         cache_hit=False,
         elapsed_ms=int((time.perf_counter() - t0) * 1000),
     )
-    _save_cache(
-        path, preview, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    _save_cache(path, preview, renewal_day=renewal_day, renewal_time=renewal_time)
     return preview

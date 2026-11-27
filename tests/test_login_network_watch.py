@@ -48,7 +48,10 @@ def test_token_name_inside_other_cookie_value_is_ignored() -> None:
 
 def test_set_cookie_header_counts_as_login() -> None:
     headers = [
-        {"name": "Set-Cookie", "value": f"{CURSOR_SESSION_COOKIE}=xyz; Path=/; HttpOnly"},
+        {
+            "name": "Set-Cookie",
+            "value": f"{CURSOR_SESSION_COOKIE}=xyz; Path=/; HttpOnly",
+        },
     ]
     assert headers_carry_session_cookie(headers)
     assert response_suggests_authenticated_session(headers=headers)

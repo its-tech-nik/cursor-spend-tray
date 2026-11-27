@@ -40,9 +40,7 @@ log = logging.getLogger(__name__)
 WatchMode = Literal["login", "logout"]
 
 # Authenticated dashboard fetches — used for logout 401/403 detection.
-_USAGE_API_MARKERS: tuple[str, ...] = (
-    "cursor.com/api/dashboard",
-)
+_USAGE_API_MARKERS: tuple[str, ...] = ("cursor.com/api/dashboard",)
 
 _DASHBOARD_PAGE_MARKERS: tuple[str, ...] = (
     "cursor.com/dashboard/spending",
@@ -172,7 +170,10 @@ def headers_carry_session_cookie(headers: Any) -> bool:
                 continue
             if str(item.get("name") or "").lower() != "set-cookie":
                 continue
-            if _set_cookie_header_name(str(item.get("value") or "")) == CURSOR_SESSION_COOKIE:
+            if (
+                _set_cookie_header_name(str(item.get("value") or ""))
+                == CURSOR_SESSION_COOKIE
+            ):
                 return True
     return False
 
@@ -443,7 +444,9 @@ class _SessionNetworkWatchThread(QThread):
             trigger_url = url or "429"
             fired.set()
 
-        def on_event(method: str, params: dict[str, Any], session_id: str | None) -> None:
+        def on_event(
+            method: str, params: dict[str, Any], session_id: str | None
+        ) -> None:
             nonlocal trigger_url
             if fired.is_set() or self._stop.is_set():
                 return
@@ -466,9 +469,7 @@ class _SessionNetworkWatchThread(QThread):
                     if response_suggests_auth_rate_limit(url, status_i):
                         _mark_rate_limit(url)
                     return
-                if response_suggests_logout(
-                    url, status_i, resource_type=resource_type
-                ):
+                if response_suggests_logout(url, status_i, resource_type=resource_type):
                     trigger_url = url
                     fired.set()
                 return
@@ -544,7 +545,9 @@ class _SessionNetworkWatchThread(QThread):
             trigger_url = url or "429"
             fired.set()
 
-        def on_event(method: str, params: dict[str, Any], _session_id: str | None) -> None:
+        def on_event(
+            method: str, params: dict[str, Any], _session_id: str | None
+        ) -> None:
             nonlocal trigger_url
             if fired.is_set() or self._stop.is_set():
                 return
@@ -569,9 +572,7 @@ class _SessionNetworkWatchThread(QThread):
                     if response_suggests_auth_rate_limit(url, status_i):
                         _mark_rate_limit(url)
                     return
-                if response_suggests_logout(
-                    url, status_i, resource_type=destination
-                ):
+                if response_suggests_logout(url, status_i, resource_type=destination):
                     trigger_url = url
                     fired.set()
                 return
@@ -601,7 +602,9 @@ class _SessionNetworkWatchThread(QThread):
                     },
                 )
             except BidiError as exc:
-                log.warning("BiDi full network subscribe failed (%s); retrying subset", exc)
+                log.warning(
+                    "BiDi full network subscribe failed (%s); retrying subset", exc
+                )
                 await client.call(
                     "session.subscribe",
                     {

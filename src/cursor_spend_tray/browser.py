@@ -77,7 +77,11 @@ _FIREFOX_FALLBACKS: tuple[tuple[str, ...], ...] = (
 )
 
 _EXTRA_PATHS: dict[str, tuple[str, ...]] = {
-    "zen": ("/opt/zen-browser-bin/zen", "/opt/zen-browser-bin/zen-bin", "/usr/bin/zen-browser"),
+    "zen": (
+        "/opt/zen-browser-bin/zen",
+        "/opt/zen-browser-bin/zen-bin",
+        "/usr/bin/zen-browser",
+    ),
     "chrome": ("/usr/bin/google-chrome-stable", "/usr/bin/google-chrome"),
     "helium": ("/usr/bin/helium-browser", "/opt/helium-browser-bin/helium-browser"),
     "brave": ("/usr/bin/brave", "/usr/bin/brave-browser"),
@@ -174,7 +178,9 @@ def resolve_browser_by_key(key: str) -> BrowserInfo | None:
         return None
     for token, (family, known_key, display) in _KNOWN.items():
         if known_key == key:
-            return BrowserInfo(family=family, key=known_key, binary=binary, display_name=display)
+            return BrowserInfo(
+                family=family, key=known_key, binary=binary, display_name=display
+            )
     return None
 
 
@@ -205,17 +211,31 @@ def resolve_automation_browser(preferred_key: str | None = None) -> BrowserInfo:
     for names in _CHROMIUM_FALLBACKS:
         found = _resolve_binary(names)
         if found:
-            key = _KNOWN.get(Path(found).name.lower(), (BrowserFamily.CHROMIUM, "chrome", "Chrome"))
-            info = BrowserInfo(family=key[0], key=key[1], binary=found, display_name=key[2])
-            log.info("No usable default; falling back to %s (%s)", info.display_name, info.binary)
+            key = _KNOWN.get(
+                Path(found).name.lower(), (BrowserFamily.CHROMIUM, "chrome", "Chrome")
+            )
+            info = BrowserInfo(
+                family=key[0], key=key[1], binary=found, display_name=key[2]
+            )
+            log.info(
+                "No usable default; falling back to %s (%s)",
+                info.display_name,
+                info.binary,
+            )
             return info
 
     for names in _FIREFOX_FALLBACKS:
         found = _resolve_binary(names)
         if found:
-            key = _KNOWN.get(Path(found).name.lower(), (BrowserFamily.FIREFOX, "firefox", "Firefox"))
-            info = BrowserInfo(family=key[0], key=key[1], binary=found, display_name=key[2])
-            log.info("No Chromium fallback; using %s (%s)", info.display_name, info.binary)
+            key = _KNOWN.get(
+                Path(found).name.lower(), (BrowserFamily.FIREFOX, "firefox", "Firefox")
+            )
+            info = BrowserInfo(
+                family=key[0], key=key[1], binary=found, display_name=key[2]
+            )
+            log.info(
+                "No Chromium fallback; using %s (%s)", info.display_name, info.binary
+            )
             return info
 
     # Last resort: keep today's Zen-oriented defaults so the popup still shows a command.
@@ -326,7 +346,11 @@ def launch_argv(
 
 def _cmdline_uses_profile(parts: list[str], profile: str) -> bool:
     joined = " ".join(parts)
-    if profile in parts or f"--profile={profile}" in joined or f"--user-data-dir={profile}" in joined:
+    if (
+        profile in parts
+        or f"--profile={profile}" in joined
+        or f"--user-data-dir={profile}" in joined
+    ):
         return True
     if "--user-data-dir" in parts:
         try:
@@ -382,12 +406,16 @@ def automation_main_procs(
     return _iter_automation_main_procs(info, app_name=app_name)
 
 
-def browser_is_running(info: BrowserInfo, *, app_name: str = "cursor-spend-tray") -> bool:
+def browser_is_running(
+    info: BrowserInfo, *, app_name: str = "cursor-spend-tray"
+) -> bool:
     """True when the dedicated automation profile instance is up."""
     return bool(_iter_automation_main_procs(info, app_name=app_name))
 
 
-def browser_is_headless(info: BrowserInfo, *, app_name: str = "cursor-spend-tray") -> bool | None:
+def browser_is_headless(
+    info: BrowserInfo, *, app_name: str = "cursor-spend-tray"
+) -> bool | None:
     """True/False when the dedicated profile is running; None if it is not."""
     procs = _iter_automation_main_procs(info, app_name=app_name)
     if not procs:
@@ -439,14 +467,17 @@ def _default_desktop_id() -> str | None:
         ["xdg-mime", "query", "default", "x-scheme-handler/http"],
     ):
         try:
-            out = subprocess.check_output(argv, text=True, stderr=subprocess.DEVNULL).strip()
+            out = subprocess.check_output(
+                argv, text=True, stderr=subprocess.DEVNULL
+            ).strip()
         except (OSError, subprocess.CalledProcessError):
             continue
         if out and "no default" not in out.lower():
             return out
     # mimeapps.list fallback
     for path in (
-        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "mimeapps.list",
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        / "mimeapps.list",
         Path.home() / ".config" / "mimeapps.list",
     ):
         if not path.is_file():

@@ -288,7 +288,9 @@ def _format_lines(preview: SdkHabitsPreview) -> tuple[str, ...]:
         tools = "Median tools/run: —"
     if preview.shell_total:
         shell_rate = round(100 * preview.shell_nonzero / preview.shell_total)
-        tools += f" · shell ≠0 {preview.shell_nonzero}/{preview.shell_total} ({shell_rate}%)"
+        tools += (
+            f" · shell ≠0 {preview.shell_nonzero}/{preview.shell_total} ({shell_rate}%)"
+        )
     else:
         tools += " · shell ≠0 0"
 
@@ -348,9 +350,7 @@ def _aggregate_batch(
     friction_n = cancelled + error
     friction_rate = round(100 * friction_n / known) if known else None
     abort_rate = round(100 * cancelled / settle) if settle else None
-    shell_fail = (
-        round(100 * shell_nonzero / shell_total) if shell_total else None
-    )
+    shell_fail = round(100 * shell_nonzero / shell_total) if shell_total else None
 
     batch = SdkHabitsBatch(
         label=label,
@@ -436,9 +436,7 @@ def collect_habits_preview(
     history: list[SdkHabitsBatch] = []
     latest_exits: Counter[int] = Counter()
     for start, window in windows:
-        label = period_label(
-            start, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        label = period_label(start, renewal_day=renewal_day, renewal_time=renewal_time)
         batch, exits = _aggregate_batch(
             window, label=label, period_start=start.isoformat()
         )
@@ -447,9 +445,7 @@ def collect_habits_preview(
 
     latest = history[-1]
     latest_start = windows[-1][0]
-    window_label = (
-        f"{short_period_label(latest_start)} period · {latest.runs} runs"
-    )
+    window_label = f"{short_period_label(latest_start)} period · {latest.runs} runs"
     insight = _insight_line(
         friction_rate_pct=latest.friction_rate_pct,
         shell_nonzero=latest.shell_nonzero,

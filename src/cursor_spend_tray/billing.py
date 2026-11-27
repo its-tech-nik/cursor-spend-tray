@@ -83,9 +83,7 @@ def period_start_for(
     if dt >= candidate:
         return candidate.date()
     py, pm = _prev_month(dt.year, dt.month)
-    return renewal_instant(
-        py, pm, renewal_day=day, renewal_time=renewal_time
-    ).date()
+    return renewal_instant(py, pm, renewal_day=day, renewal_time=renewal_time).date()
 
 
 def period_end_for(

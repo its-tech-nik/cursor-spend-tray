@@ -186,9 +186,7 @@ def _overlap_days(
     """Calendar days of ``week`` that fall inside the billing period."""
     # Prefer calendar-day overlap so a week split across renewal day prorates
     # by whole days (matches "half week" intuition on the year chart).
-    period_lo = period_start_instant(
-        period_start, renewal_time=renewal_time
-    ).date()
+    period_lo = period_start_instant(period_start, renewal_time=renewal_time).date()
     period_hi = period_end_instant(
         period_start, renewal_day=renewal_day, renewal_time=renewal_time
     ).date()

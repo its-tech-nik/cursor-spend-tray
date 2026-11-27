@@ -63,7 +63,11 @@ def page_requires_login(
     if _AUTH_HINT_RE.search(hint_l) and not _DASHBOARD_HINT_RE.search(hint_l):
         return True
     # Spending URL that bounced to a challenge without dashboard chrome.
-    if "cursor.com" in url_l and "spending" not in url_l and _AUTH_HINT_RE.search(hint_l):
+    if (
+        "cursor.com" in url_l
+        and "spending" not in url_l
+        and _AUTH_HINT_RE.search(hint_l)
+    ):
         return True
     return False
 

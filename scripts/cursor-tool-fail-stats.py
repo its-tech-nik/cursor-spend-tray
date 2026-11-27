@@ -168,7 +168,9 @@ def analyze(projects_root: Path, project_filter: str | None = None) -> dict:
 
 
 def _print_human(report: dict) -> None:
-    print(f"Scanned {report['indexes_scanned']} sdk-agent-store index.db under {report['projects_root']}")
+    print(
+        f"Scanned {report['indexes_scanned']} sdk-agent-store index.db under {report['projects_root']}"
+    )
     print(f"Unique runs: {report['unique_runs']}")
     print(f"Completed tool calls: {report['completed_tool_calls']}")
     print("\nCompleted by tool:")
@@ -223,7 +225,9 @@ def main(argv: list[str] | None = None) -> int:
         "--project",
         help="Substring filter on project folder name (e.g. cursor-spend-tray)",
     )
-    parser.add_argument("--json", action="store_true", help="Print machine-readable JSON")
+    parser.add_argument(
+        "--json", action="store_true", help="Print machine-readable JSON"
+    )
     args = parser.parse_args(argv)
 
     root = args.root.expanduser().resolve()

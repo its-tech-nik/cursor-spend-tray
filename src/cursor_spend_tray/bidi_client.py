@@ -97,7 +97,9 @@ class BidiClient:
         # Normalize host for local connections
         parsed = urlparse(ws_url)
         if parsed.hostname in {"localhost", "127.0.0.1"}:
-            ws_url = parsed._replace(netloc=f"{self.host}:{parsed.port or self.port}").geturl()
+            ws_url = parsed._replace(
+                netloc=f"{self.host}:{parsed.port or self.port}"
+            ).geturl()
 
         last_exc: Exception | None = None
         for attempt in range(1, 4):
@@ -139,12 +141,16 @@ class BidiClient:
         # If a previous session is still open (e.g. app was killed), end it first
         # so we can create a fresh one.
         if not status.get("result", status).get("ready", True):
-            log.info("Existing BiDi session detected; ending it before creating a new one")
+            log.info(
+                "Existing BiDi session detected; ending it before creating a new one"
+            )
             try:
                 await asyncio.wait_for(self.call("session.end", {}), timeout=5)
                 log.info("Stale session ended")
             except Exception as exc:
-                log.debug("session.end on stale session failed (%s); proceeding anyway", exc)
+                log.debug(
+                    "session.end on stale session failed (%s); proceeding anyway", exc
+                )
 
         try:
             await self.call(
@@ -228,7 +234,9 @@ class BidiClient:
                             try:
                                 listener(str(method), params, None)
                             except Exception:
-                                log.exception("BiDi event listener failed for %s", method)
+                                log.exception(
+                                    "BiDi event listener failed for %s", method
+                                )
                     continue
                 fut = self._pending.pop(msg_id, None)
                 if not fut:
@@ -248,7 +256,9 @@ class BidiClient:
                     fut.set_exception(BidiError(str(exc)))
             self._pending.clear()
 
-    async def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def call(
+        self, method: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         if not self._ws:
             raise BidiError("Not connected")
         msg_id = self._next_id
@@ -339,7 +349,9 @@ class BidiClient:
 
 def _is_session_limit_error(exc: Exception) -> bool:
     text = str(exc).lower()
-    return "maximum number of active sessions" in text or "session already started" in text
+    return (
+        "maximum number of active sessions" in text or "session already started" in text
+    )
 
 
 def _deserialize_bidi_object(remote: dict[str, Any]) -> Any:

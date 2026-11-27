@@ -74,12 +74,8 @@ class LoadPeriodDailySeriesTests(unittest.TestCase):
             root = Path(tmp)
             csv_dir = root / "usage-csv"
             csv_dir.mkdir()
-            (csv_dir / "2026-10-19_to_2026-11-18.csv").write_text(
-                csv, encoding="utf-8"
-            )
-            with mock.patch(
-                "cursor_spend_tray.usage_csv.data_dir", return_value=root
-            ):
+            (csv_dir / "2026-10-19_to_2026-11-18.csv").write_text(csv, encoding="utf-8")
+            with mock.patch("cursor_spend_tray.usage_csv.data_dir", return_value=root):
                 series = load_period_daily_series(
                     date(2026, 10, 19),
                     renewal_day=19,

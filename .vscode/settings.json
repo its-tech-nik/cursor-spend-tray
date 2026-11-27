@@ -1,0 +1,10 @@
+{
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true
+  },
+  "notebook.formatOnSave.enabled": true,
+  "[python][notebook]": {
+    "editor.defaultFormatter": "charliermarsh.ruff"
+  }
+}

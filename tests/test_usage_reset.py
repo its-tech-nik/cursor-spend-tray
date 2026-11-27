@@ -190,7 +190,9 @@ class SplitUsageResetStampTests(unittest.TestCase):
                 self.assertFalse(snap.usage_reset_auto_discover)
                 self.assertEqual(snap.usage_reset_at_auto, 1_111.0)
                 self.assertIsNotNone(snap.usage_reset_at_manual)
-                self.assertEqual(snap.effective_usage_reset_at(), snap.usage_reset_at_manual)
+                self.assertEqual(
+                    snap.effective_usage_reset_at(), snap.usage_reset_at_manual
+                )
 
     def test_toggling_back_to_auto_keeps_prior_auto_stamp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

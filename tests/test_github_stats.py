@@ -344,12 +344,8 @@ class GithubHabitsCacheTtlTests(unittest.TestCase):
             prefs_fingerprint=self.prefs_fp,
             fetched_at=self.fetched_at,
         )
-        peeked_new = peek_cached_github_habits_preview(
-            period_start=date(2026, 10, 19)
-        )
-        peeked_old = peek_cached_github_habits_preview(
-            period_start=date(2026, 9, 19)
-        )
+        peeked_new = peek_cached_github_habits_preview(period_start=date(2026, 10, 19))
+        peeked_old = peek_cached_github_habits_preview(period_start=date(2026, 9, 19))
         self.assertIsNotNone(peeked_new)
         self.assertIsNotNone(peeked_old)
         assert peeked_new is not None and peeked_old is not None

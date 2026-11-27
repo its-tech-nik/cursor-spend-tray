@@ -82,9 +82,7 @@ class AverageWeeklyPeaksProrationTests(unittest.TestCase):
 
     def test_empty_weeks(self) -> None:
         self.assertIsNone(
-            average_weekly_peaks_for_period(
-                date(2025, 8, 19), renewal_day=19, weeks=()
-            )
+            average_weekly_peaks_for_period(date(2025, 8, 19), renewal_day=19, weeks=())
         )
 
 

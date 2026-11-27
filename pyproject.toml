@@ -28,9 +28,24 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "pre-commit>=4.0.0",
+    "ruff>=0.16.0",
     "watchfiles>=1.0.0",
 ]
 
 [tool.uv]
 package = true
 default-groups = ["dev"]
+
+# Match Cursor's Ruff extension (Format on Save). Keep lint opt-in for now —
+# only the formatter is enforced via pre-commit.
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"

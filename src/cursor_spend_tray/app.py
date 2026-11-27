@@ -8,7 +8,19 @@ from collections.abc import Callable
 from datetime import datetime
 
 import httpx
-from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QTime, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QTime,
+    Qt,
+    QTimer,
+    QUrl,
+    pyqtSignal,
+)
 from PyQt6.QtGui import (
     QAction,
     QActionGroup,
@@ -80,8 +92,8 @@ _ICON_PAD = 12
 # Let a corner tray icon keep the popup visually centered (a little may hang off-screen).
 _EDGE_OVERHANG_PX = 105
 _LAUNCH_SETTLE_MS = 10_000
-_LAUNCH_RETRY_MS = 5_000      # retry interval while waiting for BiDi after launch
-_SPIN_INTERVAL_MS = 80        # icon animation frame interval (~12 fps)
+_LAUNCH_RETRY_MS = 5_000  # retry interval while waiting for BiDi after launch
+_SPIN_INTERVAL_MS = 80  # icon animation frame interval (~12 fps)
 # After wiping the profile for auth 429, ignore further wipes for this long.
 _LOGIN_RATE_LIMIT_COOLDOWN_S = 15 * 60
 # Keep in sync with scheduler.BROWSER_WARMUP_SECONDS / quit-between pre-launch.
@@ -561,8 +573,7 @@ class TrayContextMenu(QFrame):
             if widget.objectName() != "ctxSep":
                 continue
             above = any(
-                w.isVisibleTo(self) and w.objectName() != "ctxSep"
-                for w in items[:i]
+                w.isVisibleTo(self) and w.objectName() != "ctxSep" for w in items[:i]
             )
             below = any(
                 w.isVisibleTo(self) and w.objectName() != "ctxSep"
@@ -674,7 +685,9 @@ class TrayContextSubmenu(QFrame):
         title: str,
         actions: list[QAction] | None = None,
     ) -> TrayContextSubmenu:
-        child = TrayContextSubmenu(self, root_menu=self._root_menu, actions=actions or [])
+        child = TrayContextSubmenu(
+            self, root_menu=self._root_menu, actions=actions or []
+        )
         self._child_flyouts.append(child)
         row = _CtxSubmenuRow(title, child, host=self, root_menu=self._root_menu)
         self._layout.addWidget(row)
@@ -726,12 +739,17 @@ class TrayContextSubmenu(QFrame):
 
     def popup_beside(self, anchor: QWidget) -> None:
         self.adjustSize()
-        screen = QApplication.screenAt(anchor.mapToGlobal(QPoint(0, 0))) or QApplication.primaryScreen()
+        screen = (
+            QApplication.screenAt(anchor.mapToGlobal(QPoint(0, 0)))
+            or QApplication.primaryScreen()
+        )
         bounds = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
         w = max(self.sizeHint().width(), 160)
         h = max(self.sizeHint().height(), 1)
         top_left = anchor.mapToGlobal(QPoint(0, 0))
-        host_width = self._host.width() if self._host.isVisible() else self._root_menu.width()
+        host_width = (
+            self._host.width() if self._host.isVisible() else self._root_menu.width()
+        )
         # Prefer opening to the right of the host panel; flip left if it would clip.
         x = top_left.x() + host_width - 4
         if x + w > bounds.right() - 4:
@@ -1250,8 +1268,7 @@ class TrayApp(QWidget):
         # keep the spinner running and let the retry handle it instead of flashing the
         # slash icon.
         launch_pending = (
-            hasattr(self, "_launch_retry_timer")
-            and self._launch_retry_timer.isActive()
+            hasattr(self, "_launch_retry_timer") and self._launch_retry_timer.isActive()
         )
         if launch_pending and bidi_unavailable(snap):
             return
@@ -1271,9 +1288,8 @@ class TrayApp(QWidget):
     def _sync_account_actions(self, snap: UsageSnapshot) -> None:
         # Email is preferred; subscription alone still means a signed-in scrape.
         authenticated = (
-            (bool(snap.account_email) or bool(snap.subscription_level))
-            and not session_logged_out(snap)
-        )
+            bool(snap.account_email) or bool(snap.subscription_level)
+        ) and not session_logged_out(snap)
         if not authenticated:
             self._refresh_account_avatar(None)
             self._account_card.set_account(
@@ -1311,7 +1327,11 @@ class TrayApp(QWidget):
         url_file = data_dir() / "account_avatar.url"
         try:
             data_dir().mkdir(parents=True, exist_ok=True)
-            cached_url = url_file.read_text(encoding="utf-8").strip() if url_file.is_file() else None
+            cached_url = (
+                url_file.read_text(encoding="utf-8").strip()
+                if url_file.is_file()
+                else None
+            )
             raw: bytes | None = None
             if cached_url == url and cache.is_file():
                 raw = cache.read_bytes()
@@ -1375,9 +1395,7 @@ class TrayApp(QWidget):
         self._login_rate_limit_cleared_at = now
         self.scheduler.pause_for_login()
         self.popup.set_awaiting_login(True)
-        self.popup.set_status(
-            "Auth rate-limited (429) — clearing browser session…"
-        )
+        self.popup.set_status("Auth rate-limited (429) — clearing browser session…")
         QTimer.singleShot(0, self._clear_session_after_rate_limit)
 
     def _clear_session_after_rate_limit(self) -> None:
@@ -1500,7 +1518,10 @@ class TrayApp(QWidget):
             else:
                 self._headless_switch_pending = False
                 self._stop_logout_network_watch()
-                if self.config.between_scrapes == "quit" and not self._auto_bench_active:
+                if (
+                    self.config.between_scrapes == "quit"
+                    and not self._auto_bench_active
+                ):
                     QTimer.singleShot(0, self._quit_browser_between_scrapes)
 
     def _prompt_login_if_needed(self, snap: UsageSnapshot) -> bool:
@@ -1563,7 +1584,9 @@ class TrayApp(QWidget):
         self._login_launch_pending = True
         name = self.config.browser.display_name
         if headless is True:
-            self.popup.set_status(f"Restarting {name} with a visible window for sign-in…")
+            self.popup.set_status(
+                f"Restarting {name} with a visible window for sign-in…"
+            )
             QTimer.singleShot(0, self._restart_headed_for_login)
         else:
             self.popup.set_status(f"Opening {name} for Cursor sign-in…")
@@ -1598,7 +1621,9 @@ class TrayApp(QWidget):
                 stderr=subprocess.DEVNULL,
             )
         except OSError as exc:
-            log.exception("Failed to launch headed %s for login", self.config.browser.display_name)
+            log.exception(
+                "Failed to launch headed %s for login", self.config.browser.display_name
+            )
             self._login_launch_pending = False
             self.popup.set_status(f"Could not open sign-in window: {exc}")
             return
@@ -1615,7 +1640,9 @@ class TrayApp(QWidget):
         # System URL handler (xdg-open / portal), never the automation browser.
         if not QDesktopServices.openUrl(QUrl(USAGE_URL)):
             log.warning("Failed to open %s in the default browser", USAGE_URL)
-            self.popup.set_status("Could not open the usage dashboard in your default browser.")
+            self.popup.set_status(
+                "Could not open the usage dashboard in your default browser."
+            )
 
     def _on_view_browser(self) -> None:
         """Open the selected automation browser headed on the Cursor spending page."""
@@ -1849,7 +1876,9 @@ class TrayApp(QWidget):
         try:
             autostart.set_enabled(enabled)
         except OSError as exc:
-            log.exception("Failed to %s launch at login", "enable" if enabled else "disable")
+            log.exception(
+                "Failed to %s launch at login", "enable" if enabled else "disable"
+            )
             self._autostart_action.blockSignals(True)
             self._autostart_action.setChecked(autostart.is_enabled())
             self._autostart_action.blockSignals(False)
@@ -1993,13 +2022,13 @@ class TrayApp(QWidget):
         invalidate_usage_totals_cache()
         done = f"Reset day set to the {day} at {qtime.toString('HH:mm')}"
         self.popup.set_status("Updating billing periods…")
-        self.popup.apply_snapshot(
-            snap, habits_status_when_done=done, force_habits=True
-        )
+        self.popup.apply_snapshot(snap, habits_status_when_done=done, force_habits=True)
 
     def _on_browser_chosen(self, key: str) -> None:
         if self._auto_bench_active:
-            self._cancel_auto_browser_bench("Cancelled — switched to a specific browser")
+            self._cancel_auto_browser_bench(
+                "Cancelled — switched to a specific browser"
+            )
         if self.config.browser.key == key:
             self._rebuild_browser_actions()
             return
@@ -2254,8 +2283,7 @@ class TrayApp(QWidget):
                 self.popup.set_status(status)
             return
         self.popup.set_status(
-            status
-            or f"Automation browser: {info.display_name} — checking sign-in…"
+            status or f"Automation browser: {info.display_name} — checking sign-in…"
         )
         self.scheduler.refresh()
 
@@ -2489,7 +2517,10 @@ class TrayApp(QWidget):
             return
         # Keep selected-metric digits visible whenever we already have a reading;
         # only fall back to the refresh glyph when there is nothing to show yet.
-        if hasattr(self, "snapshot") and self._tray_display_pct(self.snapshot) is not None:
+        if (
+            hasattr(self, "snapshot")
+            and self._tray_display_pct(self.snapshot) is not None
+        ):
             self._spin_timer.stop()
             self._paint_tray_icon(self.snapshot)
             return
@@ -2519,7 +2550,10 @@ class TrayApp(QWidget):
         self.tray.set_tooltip(body, title=title)
 
     def _on_spin_tick(self) -> None:
-        if hasattr(self, "snapshot") and self._tray_display_pct(self.snapshot) is not None:
+        if (
+            hasattr(self, "snapshot")
+            and self._tray_display_pct(self.snapshot) is not None
+        ):
             self._spin_timer.stop()
             self._paint_tray_icon(self.snapshot)
             return
@@ -2631,7 +2665,9 @@ class TrayApp(QWidget):
             self._launch_retry_timer.stop()
         self._stop_spinner()
         app = QApplication.instance()
-        wake = getattr(app, "_posix_signal_wake_timer", None) if app is not None else None
+        wake = (
+            getattr(app, "_posix_signal_wake_timer", None) if app is not None else None
+        )
         if wake is not None:
             wake.stop()
 

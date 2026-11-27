@@ -9,7 +9,13 @@ from .auth_detect import page_requires_login_from_extract
 from .bidi_client import BidiClient, BidiError
 from .browser import BrowserFamily
 from .cdp_client import CdpClient, CdpError
-from .config import SETTINGS_URL, AppConfig, UsageSnapshot, renewal_from_usage_reset, resolve_usage_reset_at
+from .config import (
+    SETTINGS_URL,
+    AppConfig,
+    UsageSnapshot,
+    renewal_from_usage_reset,
+    resolve_usage_reset_at,
+)
 from .grok_weekly import record_grok_sample
 from .usage_csv import associate_spend_pct, sync_usage_csvs
 
@@ -267,10 +273,7 @@ ACCOUNT_EXTRACT_JS = r"""
 def _is_page_not_ready_error(exc: BaseException) -> bool:
     """True when CDP/BiDi evaluate failed because the DOM body wasn't ready yet."""
     msg = str(exc)
-    return (
-        "createTreeWalker" in msg
-        or "parameter 1 is not of type 'Node'" in msg
-    )
+    return "createTreeWalker" in msg or "parameter 1 is not of type 'Node'" in msg
 
 
 def _soft_skip_snapshot(prev: UsageSnapshot, *, source: str) -> UsageSnapshot:

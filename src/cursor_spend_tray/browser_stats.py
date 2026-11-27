@@ -73,7 +73,9 @@ def _load_stats() -> dict[str, BrowserRunStats]:
         if not isinstance(row, dict):
             continue
         try:
-            out[str(key)] = BrowserRunStats(**{k: v for k, v in row.items() if k in names})
+            out[str(key)] = BrowserRunStats(
+                **{k: v for k, v in row.items() if k in names}
+            )
         except TypeError:
             continue
     return out
@@ -308,7 +310,9 @@ class BrowserResourceMonitor(QObject):
 
         if not baseline:
             # Processes spawned mid-scrape have no baseline, so all their ticks count.
-            delta = sum(max(0, t - self._prev_ticks.get(pid, 0)) for pid, t in ticks.items())
+            delta = sum(
+                max(0, t - self._prev_ticks.get(pid, 0)) for pid, t in ticks.items()
+            )
             dt = max(0.0, now - self._prev_at)
             run.cpu_seconds += delta / _CLK_TCK
             run.wall_seconds += dt

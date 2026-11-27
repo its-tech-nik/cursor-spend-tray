@@ -121,9 +121,7 @@ def _period_ms_range(
     renewal_day: int,
     renewal_time: time_of_day | None = None,
 ) -> tuple[int, int]:
-    return period_ms_range(
-        start, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    return period_ms_range(start, renewal_day=renewal_day, renewal_time=renewal_time)
 
 
 def _iter_period_starts(
@@ -211,8 +209,12 @@ def parse_usage_csv(text: str) -> list[dict[str, Any]]:
             {
                 "date": date_raw,
                 "total_tokens": _parse_int(fields[total_i]),
-                "model": fields[model_i].strip().strip('"') if model_i is not None and model_i < len(fields) else "",
-                "kind": fields[kind_i].strip().strip('"') if kind_i is not None and kind_i < len(fields) else "",
+                "model": fields[model_i].strip().strip('"')
+                if model_i is not None and model_i < len(fields)
+                else "",
+                "kind": fields[kind_i].strip().strip('"')
+                if kind_i is not None and kind_i < len(fields)
+                else "",
             }
         )
     return rows
@@ -251,9 +253,7 @@ def _row_period(
     dt = _parse_row_datetime(date_raw)
     if dt is None:
         return None
-    return period_start_for(
-        dt, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    return period_start_for(dt, renewal_day=renewal_day, renewal_time=renewal_time)
 
 
 def sum_tokens_by_period(
@@ -291,9 +291,7 @@ def sum_tokens_by_day(
         dt = _parse_row_datetime(str(row.get("date") or ""))
         if dt is None:
             continue
-        start = period_start_for(
-            dt, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        start = period_start_for(dt, renewal_day=renewal_day, renewal_time=renewal_time)
         if start != period_start:
             continue
         day = dt.date()
@@ -370,9 +368,7 @@ def load_period_daily_series(
         try:
             start = date.fromisoformat(period_start)
         except ValueError:
-            return UsageDailySeries.unavailable(
-                f"Invalid period start: {period_start}"
-            )
+            return UsageDailySeries.unavailable(f"Invalid period start: {period_start}")
     else:
         start = period_start
 
@@ -455,6 +451,7 @@ def load_period_daily_series(
         event_count=events,
     )
 
+
 def _load_assoc() -> dict[str, dict[str, Any]]:
     path = _assoc_path()
     if not path.is_file():
@@ -470,7 +467,9 @@ def _load_assoc() -> dict[str, dict[str, Any]]:
 
 def _save_assoc(data: dict[str, dict[str, Any]]) -> None:
     usage_csv_dir()
-    _assoc_path().write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    _assoc_path().write_text(
+        json.dumps(data, indent=2, sort_keys=True), encoding="utf-8"
+    )
 
 
 def associate_spend_pct(
@@ -490,9 +489,7 @@ def associate_spend_pct(
     if cursor_models_pct is None and other_models_pct is None and total_tokens is None:
         return
     now = when or datetime.now(timezone.utc).astimezone()
-    start = period_start_for(
-        now, renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    start = period_start_for(now, renewal_day=renewal_day, renewal_time=renewal_time)
     key = start.isoformat()
     data = _load_assoc()
     entry = dict(data.get(key) or {})
@@ -548,7 +545,9 @@ def _save_cached_totals(
         "periods": periods,
     }
     usage_csv_dir()
-    _totals_path().write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+    _totals_path().write_text(
+        json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
+    )
 
 
 def _parse_period_csv_name(path: Path) -> tuple[date, date] | None:
@@ -603,9 +602,7 @@ def infer_subscription_eras(
 
     if prev_day is None:
         others = [
-            (day, len(files))
-            for day, files in families.items()
-            if day != active_day
+            (day, len(files)) for day, files in families.items() if day != active_day
         ]
         if others:
             prev_day = max(others, key=lambda item: (item[1], item[0]))[0]
@@ -671,9 +668,7 @@ def _aggregate_all_csvs(
     renewal_time: time_of_day | None,
 ) -> dict[date, tuple[int, int]]:
     """Sum tokens for the active renewal-day family only (no cross-family mix)."""
-    return _aggregate_family_csvs(
-        renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    return _aggregate_family_csvs(renewal_day=renewal_day, renewal_time=renewal_time)
 
 
 FETCH_JS_TEMPLATE = """
@@ -736,9 +731,7 @@ async def sync_usage_csvs(
     force_current: bool = True,
 ) -> UsageCsvPreview:
     """Ensure period CSVs exist for recent billing periods; refresh current period."""
-    starts = _iter_period_starts(
-        renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    starts = _iter_period_starts(renewal_day=renewal_day, renewal_time=renewal_time)
     if not starts:
         return UsageCsvPreview.unavailable("No billing periods to sync")
 
@@ -746,16 +739,12 @@ async def sync_usage_csvs(
     current_start = period_start_for(
         now, renewal_day=renewal_day, renewal_time=renewal_time
     )
-    cached = _load_cached_totals(
-        renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    cached = _load_cached_totals(renewal_day=renewal_day, renewal_time=renewal_time)
     errors: list[str] = []
     downloaded = 0
 
     for start in starts:
-        end = period_end_for(
-            start, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        end = period_end_for(start, renewal_day=renewal_day, renewal_time=renewal_time)
         path = _period_csv_path(start, end)
         is_current = start == current_start
         need_fetch = is_current and force_current
@@ -813,14 +802,10 @@ async def sync_usage_csvs(
 
     # Always re-bucket every CSV with the renewal clock so spillover across
     # midnight-day files lands in the correct billing period.
-    by_period = _aggregate_all_csvs(
-        renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    by_period = _aggregate_all_csvs(renewal_day=renewal_day, renewal_time=renewal_time)
     cached = {}
     for start in starts:
-        end = period_end_for(
-            start, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        end = period_end_for(start, renewal_day=renewal_day, renewal_time=renewal_time)
         path = _period_csv_path(start, end)
         tok, cnt = by_period.get(start, (0, 0))
         if not tok and not cnt and not path.is_file() and start != current_start:
@@ -842,15 +827,11 @@ async def sync_usage_csvs(
             )
 
     try:
-        _save_cached_totals(
-            cached, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        _save_cached_totals(cached, renewal_day=renewal_day, renewal_time=renewal_time)
     except OSError as exc:
         log.debug("Could not save period totals: %s", exc)
 
-    preview = build_usage_preview(
-        renewal_day=renewal_day, renewal_time=renewal_time
-    )
+    preview = build_usage_preview(renewal_day=renewal_day, renewal_time=renewal_time)
     if errors and not preview.available:
         return UsageCsvPreview.unavailable("; ".join(errors[:3]))
     if downloaded:
@@ -902,9 +883,7 @@ def _bucket_for_start(
     label = (
         period_range_label(start, end)
         if label_end is not None
-        else period_label(
-            start, renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        else period_label(start, renewal_day=renewal_day, renewal_time=renewal_time)
     )
     return UsagePeriodBucket(
         label=label,
@@ -947,9 +926,7 @@ def build_usage_preview(
     periods: list[UsagePeriodBucket] = []
 
     if prev_day is not None and change_date is not None:
-        legacy_by = _aggregate_family_csvs(
-            renewal_day=prev_day, renewal_time=prev_time
-        )
+        legacy_by = _aggregate_family_csvs(renewal_day=prev_day, renewal_time=prev_time)
         # Prefer real CSV period starts for the prior family (exact spend-% keys).
         # Include the in-progress period at the change (start < change_date) so
         # spend-% for that window is not dropped when end straddles the cut.
@@ -967,9 +944,7 @@ def build_usage_preview(
             )
             # Truncate the in-progress cycle at the plan-change day so the
             # overlay end matches the new cycle's start (same calendar day).
-            label_end = (
-                change_date if natural_end >= change_date else None
-            )
+            label_end = change_date if natural_end >= change_date else None
             bucket = _bucket_for_start(
                 start,
                 renewal_day=prev_day,
@@ -1030,9 +1005,7 @@ def build_usage_preview(
                     trimmed.append(p)
                 periods = trimmed
     else:
-        starts = _iter_period_starts(
-            renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        starts = _iter_period_starts(renewal_day=renewal_day, renewal_time=renewal_time)
         by_period = _aggregate_family_csvs(
             renewal_day=renewal_day, renewal_time=renewal_time
         )
@@ -1114,9 +1087,7 @@ def load_usage_preview(
 ) -> UsageCsvPreview:
     """Read-only preview from disk (no network)."""
     try:
-        return build_usage_preview(
-            renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        return build_usage_preview(renewal_day=renewal_day, renewal_time=renewal_time)
     except Exception as exc:  # noqa: BLE001
         log.debug("usage preview failed: %s", exc)
         return UsageCsvPreview.unavailable(str(exc))

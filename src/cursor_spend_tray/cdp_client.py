@@ -72,7 +72,9 @@ class CdpClient:
             )
         parsed = urlparse(ws_url)
         if parsed.hostname in {"localhost", "127.0.0.1"}:
-            ws_url = parsed._replace(netloc=f"{self.host}:{parsed.port or self.port}").geturl()
+            ws_url = parsed._replace(
+                netloc=f"{self.host}:{parsed.port or self.port}"
+            ).geturl()
 
         log.info("Connecting CDP websocket %s", ws_url)
         # Usage CSV exports can be multi-MB when returned through Runtime.evaluate.
@@ -108,7 +110,11 @@ class CdpClient:
 
         for target in targets:
             target_url = target.get("url") or ""
-            if target_url in {"about:blank", "chrome://newtab/", "chrome://new-tab-page/"}:
+            if target_url in {
+                "about:blank",
+                "chrome://newtab/",
+                "chrome://new-tab-page/",
+            }:
                 session_id = await self._attach(target["targetId"])
                 await self.call(
                     "Page.navigate",
@@ -172,7 +178,11 @@ class CdpClient:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[msg_id] = fut
-        payload: dict[str, Any] = {"id": msg_id, "method": method, "params": params or {}}
+        payload: dict[str, Any] = {
+            "id": msg_id,
+            "method": method,
+            "params": params or {},
+        }
         if session_id:
             payload["sessionId"] = session_id
         await self._ws.send(json.dumps(payload))
@@ -271,7 +281,9 @@ class CdpClient:
                             try:
                                 listener(str(method), params, session_id)
                             except Exception:
-                                log.exception("CDP event listener failed for %s", method)
+                                log.exception(
+                                    "CDP event listener failed for %s", method
+                                )
                     continue
                 fut = self._pending.pop(msg_id, None)
                 if not fut:

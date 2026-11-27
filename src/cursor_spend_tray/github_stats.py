@@ -395,14 +395,8 @@ def _cache_age_s(entry: dict, *, now: float | None = None) -> float | None:
     return max(0.0, float(now if now is not None else time.time()) - float(fetched_at))
 
 
-def _period_entry_from_payload(
-    payload: dict, period_start: date | str
-) -> dict | None:
-    key = (
-        period_start
-        if isinstance(period_start, str)
-        else period_start.isoformat()
-    )
+def _period_entry_from_payload(payload: dict, period_start: date | str) -> dict | None:
+    key = period_start if isinstance(period_start, str) else period_start.isoformat()
     periods = payload.get("periods")
     if not isinstance(periods, dict):
         return None
@@ -533,7 +527,9 @@ def _save_cache(
 
 def _ensure_gh() -> None:
     if shutil.which("gh") is None:
-        raise RuntimeError("gh CLI not found — install GitHub CLI and run gh auth login")
+        raise RuntimeError(
+            "gh CLI not found — install GitHub CLI and run gh auth login"
+        )
 
 
 def _auth_hint(stderr: str, code: int) -> RuntimeError:
@@ -560,7 +556,9 @@ def _run_gh(args: list[str], *, timeout: float = _GH_TIMEOUT_S) -> str:
     return proc.stdout
 
 
-def _run_gh_graphql(query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+def _run_gh_graphql(
+    query: str, variables: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Run ``gh api graphql`` with the locally logged-in account."""
     cmd = ["api", "graphql", "--raw-field", f"query={query}"]
     for key, value in (variables or {}).items():
@@ -639,10 +637,7 @@ def _search_authored_commits(
     items: list[dict[str, Any]] = []
     page = 1
     while len(items) < _COMMIT_SOFT_CAP:
-        path = (
-            f"search/commits?q={quote(q)}"
-            f"&per_page={_COMMIT_PAGE_SIZE}&page={page}"
-        )
+        path = f"search/commits?q={quote(q)}&per_page={_COMMIT_PAGE_SIZE}&page={page}"
         payload = _run_gh_rest(
             path,
             headers=["Accept: application/vnd.github+json"],
@@ -723,9 +718,7 @@ def _fetch_pr_counts(
     period_end: date,
 ) -> tuple[str, dict[str, int]]:
     """Return (login, full_name → authored PR count created in period)."""
-    search_q = (
-        f"author:@me type:pr created:{period_start.isoformat()}..{period_end.isoformat()}"
-    )
+    search_q = f"author:@me type:pr created:{period_start.isoformat()}..{period_end.isoformat()}"
     counts: dict[str, int] = {}
     login = ""
     after: str | None = None
@@ -762,9 +755,13 @@ def _fetch_pr_counts(
 
 def _period_since_until(period_start: date, period_end: date) -> tuple[str, str]:
     """GitHub commits API bounds: since inclusive-ish, until exclusive next midnight UTC."""
-    since = datetime(period_start.year, period_start.month, period_start.day, tzinfo=timezone.utc)
+    since = datetime(
+        period_start.year, period_start.month, period_start.day, tzinfo=timezone.utc
+    )
     until_day = period_end + timedelta(days=1)
-    until = datetime(until_day.year, until_day.month, until_day.day, tzinfo=timezone.utc)
+    until = datetime(
+        until_day.year, until_day.month, until_day.day, tzinfo=timezone.utc
+    )
     return since.strftime("%Y-%m-%dT%H:%M:%SZ"), until.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -893,9 +890,7 @@ def _branch_period_activity(
         period_start=period_start,
         period_end=period_end,
     )
-    non_merge_items = [
-        c for c in commits if not _is_merge_commit(c) and c.get("sha")
-    ]
+    non_merge_items = [c for c in commits if not _is_merge_commit(c) and c.get("sha")]
     non_merge = [(full_name, str(c.get("sha") or "")) for c in non_merge_items]
     stats = _fetch_commit_stats(non_merge)
     additions = 0
@@ -1036,9 +1031,7 @@ def github_preview_for_day(
                 day_stats=(stat,),
             )
         )
-    rows.sort(
-        key=lambda r: (-r.commit_count, -r.additions, r.name.lower())
-    )
+    rows.sort(key=lambda r: (-r.commit_count, -r.additions, r.name.lower()))
     return GithubHabitsPreview(
         available=True,
         login=preview.login,
@@ -1073,8 +1066,7 @@ def _prefs_fingerprint_from_disk() -> str:
     prefs = {
         k: v
         for k, v in (
-            (str(key).strip(), str(val).strip().lower())
-            for key, val in raw.items()
+            (str(key).strip(), str(val).strip().lower()) for key, val in raw.items()
         )
         if k and "/" in k and v in BRANCH_PREFS
     }
@@ -1142,9 +1134,9 @@ def refresh_github_project_branch(
     t0 = time.perf_counter()
     try:
         login = (base.login or "").strip() or _viewer_login()
-        default_branch = (existing.default_branch or "").strip() or _repo_default_branch(
-            full
-        )
+        default_branch = (
+            existing.default_branch or ""
+        ).strip() or _repo_default_branch(full)
         short = full.split("/")[-1]
         row, _by_day = _project_from_branch(
             full_name=full,
@@ -1240,9 +1232,7 @@ def collect_github_habits_preview(
         return GithubHabitsPreview.unavailable(str(exc))
     end = period_end_for(start, renewal_day=renewal_day, renewal_time=renewal_time)
     label = period_label(start, renewal_day=renewal_day, renewal_time=renewal_time)
-    raw_prefs = (
-        branch_prefs if branch_prefs is not None else load_github_branch_prefs()
-    )
+    raw_prefs = branch_prefs if branch_prefs is not None else load_github_branch_prefs()
     prefs = {
         k: v
         for k, v in (
@@ -1282,9 +1272,7 @@ def collect_github_habits_preview(
         commits_by_day: dict[date, int] = {}
         for full_name, short in repos.items():
             default_branch = _repo_default_branch(full_name)
-            preference = prefs.get(
-                full_name, default_branch_preference(default_branch)
-            )
+            preference = prefs.get(full_name, default_branch_preference(default_branch))
             row, by_day = _project_from_branch(
                 full_name=full_name,
                 short_name=short,

@@ -437,7 +437,10 @@ class UsageSnapshot(BaseModel):
             old_day, _ = renewal_from_usage_reset(previous_effective_at)
         if old_day is not None and old_day == new_day:
             return False
-        if self.renewal_boundary_history and self.renewal_boundary_history[-1].day == new_day:
+        if (
+            self.renewal_boundary_history
+            and self.renewal_boundary_history[-1].day == new_day
+        ):
             return False
         stamp = float(since if since is not None else new_at)
         self.renewal_boundary_history.append(

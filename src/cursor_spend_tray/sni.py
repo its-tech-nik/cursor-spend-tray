@@ -20,7 +20,14 @@ import os
 import tempfile
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QPoint, pyqtClassInfo, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import (
+    QObject,
+    QPoint,
+    pyqtClassInfo,
+    pyqtProperty,
+    pyqtSignal,
+    pyqtSlot,
+)
 from PyQt6.QtDBus import QDBusAbstractAdaptor, QDBusConnection, QDBusMessage
 from PyQt6.QtGui import QIcon, QPixmap
 

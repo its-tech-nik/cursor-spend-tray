@@ -171,7 +171,9 @@ class BrowserHelpBanner(QFrame):
         title_font.setPointSize(11)
         title_font.setWeight(QFont.Weight.DemiBold)
         self._title.setFont(title_font)
-        self._title.setStyleSheet("color: #E8DCC8; background: transparent; border: none;")
+        self._title.setStyleSheet(
+            "color: #E8DCC8; background: transparent; border: none;"
+        )
 
         self._hint = QLabel(
             "Start the dedicated browser profile with remote debugging so the tray can read spending:"
@@ -180,7 +182,9 @@ class BrowserHelpBanner(QFrame):
         hint_font.setPointSize(9)
         self._hint.setFont(hint_font)
         self._hint.setWordWrap(True)
-        self._hint.setStyleSheet("color: #A89880; background: transparent; border: none;")
+        self._hint.setStyleSheet(
+            "color: #A89880; background: transparent; border: none;"
+        )
 
         self.command = CopyableCommand()
         self.command.setSizePolicy(
@@ -227,9 +231,13 @@ class UsageRing(QWidget):
         title_font.setWeight(QFont.Weight.DemiBold)
         title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
         self._title.setFont(title_font)
-        self._title.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self._title.setAlignment(
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
+        )
         self._title.setFixedHeight(20)
-        self._title.setStyleSheet("color: #ECECEC; background: transparent; border: none;")
+        self._title.setStyleSheet(
+            "color: #ECECEC; background: transparent; border: none;"
+        )
 
         self._subtitle = QLabel(subtitle)
         sub_font = QFont()
@@ -256,7 +264,9 @@ class UsageRing(QWidget):
         # Clicks hit this widget so selection works on the ring and labels.
         self._ring.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._subtitle.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._subtitle.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 0, 4, 0)
@@ -300,9 +310,8 @@ class UsageRing(QWidget):
         self._ring.setToolTip(text)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: ANN001
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and self.rect().contains(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(
+            event.position().toPoint()
         ):
             self.clicked.emit()
         super().mouseReleaseEvent(event)
@@ -346,7 +355,9 @@ class _RingGlyph(QWidget):
 
         stroke = 12.0
         margin = stroke / 2.0 + 3.0
-        rect = QRectF(margin, margin, self.width() - 2 * margin, self.height() - 2 * margin)
+        rect = QRectF(
+            margin, margin, self.width() - 2 * margin, self.height() - 2 * margin
+        )
 
         track = QPen(
             QColor("#2A2A2A"),
@@ -364,7 +375,9 @@ class _RingGlyph(QWidget):
                     self._arc_color(),
                     stroke,
                     Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.FlatCap if clamped >= 97 else Qt.PenCapStyle.RoundCap,
+                    Qt.PenCapStyle.FlatCap
+                    if clamped >= 97
+                    else Qt.PenCapStyle.RoundCap,
                 )
                 painter.setPen(fill)
                 if clamped >= 100:
@@ -379,7 +392,11 @@ class _RingGlyph(QWidget):
         painter.setFont(pct_font)
         label = "—" if self._pct is None else f"{max(0, min(100, self._pct))}%"
         text_rect = QRectF(0, 0, self.width(), self.height())
-        painter.drawText(text_rect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), label)
+        painter.drawText(
+            text_rect,
+            int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter),
+            label,
+        )
         painter.end()
 
 
@@ -677,9 +694,7 @@ class BubbleTip(QFrame):
         arrow = float(self._ARROW)
         # Body sits opposite the arrow so the tip can point at the chip.
         if self._arrow_below:
-            body = QRectF(
-                1.0, 1.0, self.width() - 2.0, self.height() - arrow - 2.0
-            )
+            body = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - arrow - 2.0)
         else:
             body = QRectF(
                 1.0, arrow + 1.0, self.width() - 2.0, self.height() - arrow - 2.0
@@ -922,7 +937,9 @@ class ChartValueCard(QWidget):
     def set_lines(self, lines: list[tuple[str, str]]) -> None:
         self._lines = [(text, QColor(color)) for text, color in lines]
         metrics = QFontMetrics(self._font)
-        text_w = max((metrics.horizontalAdvance(text) for text, _ in self._lines), default=40)
+        text_w = max(
+            (metrics.horizontalAdvance(text) for text, _ in self._lines), default=40
+        )
         width = text_w + 16
         height = metrics.height() * max(1, len(self._lines)) + 10
         self.setFixedSize(width, height)
@@ -931,7 +948,11 @@ class ChartValueCard(QWidget):
     def place(self, anchor: QPoint) -> None:
         """Put the card beside a global point, kept on screen, not inside the chart."""
         screen = QGuiApplication.screenAt(anchor) or QGuiApplication.primaryScreen()
-        geo = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
+        geo = (
+            screen.availableGeometry()
+            if screen is not None
+            else QRect(0, 0, 1920, 1080)
+        )
         width, height = self.width(), self.height()
         x = anchor.x() + 10
         if x + width > geo.right() - 4:
@@ -1234,7 +1255,10 @@ class MultiSeriesHistoryChart(QWidget):
             if raw is None:
                 continue
             value_lines.append(
-                (f"{series.name}: {_format_chart_value(raw, series.unit)}", series.color)
+                (
+                    f"{series.name}: {_format_chart_value(raw, series.unit)}",
+                    series.color,
+                )
             )
         # Only annotate the change slot when both eras actually contribute values.
         if (
@@ -1272,11 +1296,7 @@ class MultiSeriesHistoryChart(QWidget):
             if value is None:
                 out.append(None)
                 continue
-            x = (
-                draw.left()
-                if n == 1
-                else draw.left() + (draw.width() * i / (n - 1))
-            )
+            x = draw.left() if n == 1 else draw.left() + (draw.width() * i / (n - 1))
             # Min maps to draw.bottom() (= plot.bottom - _FLOOR_CLEARANCE).
             y = draw.bottom() - ((value - lo) / (hi - lo)) * draw.height()
             out.append(QPointF(x, y))
@@ -1361,7 +1381,9 @@ class MultiSeriesHistoryChart(QWidget):
 
         n = len(self._labels)
         if self._selected_index is not None and 0 <= self._selected_index < n:
-            x = self._plot.left() + (self._plot.width() * self._selected_index / (n - 1))
+            x = self._plot.left() + (
+                self._plot.width() * self._selected_index / (n - 1)
+            )
             painter.setPen(QPen(QColor("#9FB3CC"), 1.4, Qt.PenStyle.SolidLine))
             painter.drawLine(
                 QPointF(x, self._plot.top()), QPointF(x, self._plot.bottom())
@@ -1434,7 +1456,9 @@ class MultiSeriesHistoryChart(QWidget):
             red.setColorAt(0.0, QColor(220, 80, 80, 0))
             red.setColorAt(0.55, QColor(220, 80, 80, 28))
             red.setColorAt(1.0, QColor(220, 80, 80, 70))
-            painter.fillRect(QRectF(left, band_top, x - left, band_bottom - band_top), red)
+            painter.fillRect(
+                QRectF(left, band_top, x - left, band_bottom - band_top), red
+            )
 
         # New plan starts — green fade out to the right.
         if right > x + 1.0:
@@ -1512,6 +1536,7 @@ class MultiSeriesHistoryChart(QWidget):
         base_y = self._draw_rect().bottom()
 
         run: list[QPointF] = []
+
         def flush() -> None:
             nonlocal run
             if len(run) < 2:
@@ -1757,7 +1782,9 @@ class AgentHabitsPreview(QFrame):
         header.addStretch(1)
         header.addWidget(self._window, stretch=0)
 
-        self._chip_ok = _habits_chip("— ok", fg="#A8C3A4", bg="#1A2420", border="#2F4638")
+        self._chip_ok = _habits_chip(
+            "— ok", fg="#A8C3A4", bg="#1A2420", border="#2F4638"
+        )
         self._chip_cancel = _habits_chip(
             "— cancel", fg="#D0B56C", bg="#242018", border="#4A4028"
         )
@@ -1845,9 +1872,8 @@ class AgentHabitsPreview(QFrame):
 
     def apply_preview(self, preview: SdkHabitsPreview) -> None:
         if not preview.available or preview.runs_considered == 0:
-            message = (
-                preview.error_message
-                or (preview.lines[0] if preview.lines else "Unavailable")
+            message = preview.error_message or (
+                preview.lines[0] if preview.lines else "Unavailable"
             )
             self._content.hide()
             self._window.setText("")
@@ -1882,8 +1908,8 @@ class AgentHabitsPreview(QFrame):
             self._shell_value.setText(
                 f"{preview.shell_nonzero}/{preview.shell_total} ({rate}%)"
             )
-            shell_color = "#D9897A" if rate >= 15 else (
-                "#D0B56C" if rate >= 8 else "#A8C3A4"
+            shell_color = (
+                "#D9897A" if rate >= 15 else ("#D0B56C" if rate >= 8 else "#A8C3A4")
             )
             self._shell_value.setStyleSheet(
                 f"color: {shell_color}; background: transparent; border: none;"
@@ -1895,9 +1921,7 @@ class AgentHabitsPreview(QFrame):
             )
 
         self._incomplete_value.setText(str(preview.incomplete_tools))
-        incomplete_color = (
-            "#D0B56C" if preview.incomplete_tools else "#E4E7EC"
-        )
+        incomplete_color = "#D0B56C" if preview.incomplete_tools else "#E4E7EC"
         self._incomplete_value.setStyleSheet(
             f"color: {incomplete_color}; background: transparent; border: none;"
         )
@@ -2277,9 +2301,7 @@ class PeriodNavButton(QLabel):
             return
         self._enabled = enabled
         self.setCursor(
-            Qt.CursorShape.PointingHandCursor
-            if enabled
-            else Qt.CursorShape.ArrowCursor
+            Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor
         )
         self._apply_style()
         self.update()
@@ -2370,9 +2392,7 @@ class ComposerHistoryPreview(QFrame):
         self._title.setToolTip("Drag to reorder panels")
 
         self._mode = "year"
-        self._view_toggle = SegmentedToggle(
-            [("year", "Year"), ("month", "Month")]
-        )
+        self._view_toggle = SegmentedToggle([("year", "Year"), ("month", "Month")])
         self._view_toggle.changed.connect(self._on_view_mode)
 
         header = QHBoxLayout()
@@ -2480,8 +2500,7 @@ class ComposerHistoryPreview(QFrame):
             bg="#242016",
             border="#4A3C28",
             tooltip=(
-                "Tokens used on this calendar day\n"
-                "inside the selected billing period."
+                "Tokens used on this calendar day\ninside the selected billing period."
             ),
         )
         self._chip_cumulative = SeriesToggleChip(
@@ -2489,10 +2508,7 @@ class ComposerHistoryPreview(QFrame):
             fg="#6FA8DC",
             bg="#1A2030",
             border="#2F3B52",
-            tooltip=(
-                "Running token total from the\n"
-                "period reset through this day."
-            ),
+            tooltip=("Running token total from the\nperiod reset through this day."),
         )
         self._chip_commits = SeriesToggleChip(
             "Commits",
@@ -2500,8 +2516,7 @@ class ComposerHistoryPreview(QFrame):
             bg="#1A2420",
             border="#2F4638",
             tooltip=(
-                "Authored GitHub commits on this\n"
-                "calendar day (tracked branches)."
+                "Authored GitHub commits on this\ncalendar day (tracked branches)."
             ),
         )
         self._chip_tokens_new.hide()
@@ -2538,9 +2553,7 @@ class ComposerHistoryPreview(QFrame):
 
         chips_host = QWidget()
         chips_host.setObjectName("habitsChipsHost")
-        chips_host.setStyleSheet(
-            "QWidget#habitsChipsHost { background: transparent; }"
-        )
+        chips_host.setStyleSheet("QWidget#habitsChipsHost { background: transparent; }")
         chips_row = QHBoxLayout(chips_host)
         chips_row.setContentsMargins(0, 0, 0, 0)
         chips_row.setSpacing(4)
@@ -2580,9 +2593,7 @@ class ComposerHistoryPreview(QFrame):
             """
         )
         # Thin overlay bar — shown briefly on scroll, never reserves layout space.
-        self._chips_bar = QScrollBar(
-            Qt.Orientation.Horizontal, self._chips_scroll
-        )
+        self._chips_bar = QScrollBar(Qt.Orientation.Horizontal, self._chips_scroll)
         self._chips_bar.setObjectName("habitsChipsBar")
         self._chips_bar.setFixedHeight(self._CHIPS_BAR_H)
         self._chips_bar.setCursor(Qt.CursorShape.ArrowCursor)
@@ -3058,41 +3069,29 @@ class ComposerHistoryPreview(QFrame):
 
         series: list[ChartSeries] = []
         if dual:
-            series.append(
-                ChartSeries("Tokens", "#E0C090", tokens_legacy, area=True)
-            )
+            series.append(ChartSeries("Tokens", "#E0C090", tokens_legacy, area=True))
             series.append(
                 ChartSeries("Tokens · new", "#7EB8A0", tokens_current, area=True)
             )
         elif has_tok_legacy:
-            series.append(
-                ChartSeries("Tokens", "#E0C090", tokens_legacy, area=True)
-            )
+            series.append(ChartSeries("Tokens", "#E0C090", tokens_legacy, area=True))
         else:
-            series.append(
-                ChartSeries("Tokens", "#E0C090", tokens_current, area=True)
-            )
+            series.append(ChartSeries("Tokens", "#E0C090", tokens_current, area=True))
         if dual:
             if has_auto_legacy:
-                series.append(
-                    ChartSeries("AUTO %", "#6FA8DC", auto_legacy, unit="%")
-                )
+                series.append(ChartSeries("AUTO %", "#6FA8DC", auto_legacy, unit="%"))
             if has_auto_current:
                 series.append(
                     ChartSeries("AUTO · new", "#8EC0E8", auto_current, unit="%")
                 )
             if has_api_legacy:
-                series.append(
-                    ChartSeries("API %", "#B0B0B0", api_legacy, unit="%")
-                )
+                series.append(ChartSeries("API %", "#B0B0B0", api_legacy, unit="%"))
             if has_api_current:
                 series.append(
                     ChartSeries("API · new", "#D0D0D0", api_current, unit="%")
                 )
             if has_grok_legacy:
-                series.append(
-                    ChartSeries("Grok %", "#C9A8D4", grok_legacy, unit="%")
-                )
+                series.append(ChartSeries("Grok %", "#C9A8D4", grok_legacy, unit="%"))
             if has_grok_current:
                 series.append(
                     ChartSeries("Grok · new", "#D4B8E0", grok_current, unit="%")
@@ -3175,7 +3174,9 @@ class ComposerHistoryPreview(QFrame):
             for chip in self._month_chips:
                 chip.hide()
             self._sync_chips_scroll_width()
-            label = self._year_labels[idx] if idx < len(self._year_labels) else period_start
+            label = (
+                self._year_labels[idx] if idx < len(self._year_labels) else period_start
+            )
             footer = f"{label} · {daily.error_message or 'No daily data'}"
             self._chart.set_data([], [], caption=footer)
             self._daily = []
@@ -3217,21 +3218,15 @@ class ComposerHistoryPreview(QFrame):
         if daily.total_tokens:
             caption_bits.append(f"{daily.total_tokens:,} tokens")
         if self._commits:
-            commit_total = int(
-                sum(v for v in self._commits if v is not None)
-            )
+            commit_total = int(sum(v for v in self._commits if v is not None))
             if commit_total:
                 caption_bits.append(f"{commit_total} commits")
         footer = " · ".join(caption_bits)
         self._sync_month_nav()
 
         series = [
-            ChartSeries(
-                "Daily", "#E0C090", list(daily.daily_tokens), area=True
-            ),
-            ChartSeries(
-                "Cumulative", "#6FA8DC", list(daily.cumulative_tokens)
-            ),
+            ChartSeries("Daily", "#E0C090", list(daily.daily_tokens), area=True),
+            ChartSeries("Cumulative", "#6FA8DC", list(daily.cumulative_tokens)),
         ]
         if self._commits:
             series.append(
@@ -3389,9 +3384,9 @@ class ComposerHistoryPreview(QFrame):
 
         daily = _pick(self._daily)
         self._chip_daily.setText(
-            "— day" if daily is None else _format_token_chip(int(daily)).replace(
-                " tokens", " day"
-            )
+            "— day"
+            if daily is None
+            else _format_token_chip(int(daily)).replace(" tokens", " day")
         )
         cum = _pick(self._cumulative)
         self._chip_cumulative.setText(
@@ -3404,9 +3399,7 @@ class ComposerHistoryPreview(QFrame):
             self._chip_commits.setText("— commits")
         else:
             n = int(commits)
-            self._chip_commits.setText(
-                f"{n} commit" if n == 1 else f"{n} commits"
-            )
+            self._chip_commits.setText(f"{n} commit" if n == 1 else f"{n} commits")
         self._sync_chips_scroll_width()
 
     def _on_series_chip_toggled(self, series_name: str) -> None:
@@ -3533,7 +3526,9 @@ class PinButton(QWidget):
         else:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0), 8, 8)
+        painter.drawRoundedRect(
+            QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0), 8, 8
+        )
 
         if self._checked:
             color = QColor("#8BA4C7")
@@ -3578,12 +3573,8 @@ class _ElidedLabel(QLabel):
         self._full = text
         self.setWordWrap(False)
         self.setMinimumWidth(0)
-        self.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
-        )
-        self.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        )
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if text:
             self.setToolTip(text)
 
@@ -3609,9 +3600,7 @@ class _ElidedLabel(QLabel):
             self.setText(self._full)
             return
         metrics = QFontMetrics(self.font())
-        self.setText(
-            metrics.elidedText(self._full, Qt.TextElideMode.ElideRight, width)
-        )
+        self.setText(metrics.elidedText(self._full, Qt.TextElideMode.ElideRight, width))
 
 
 class GithubBranchDropdown(QLabel):
@@ -3632,9 +3621,7 @@ class GithubBranchDropdown(QLabel):
         font.setWeight(QFont.Weight.DemiBold)
         self.setFont(font)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.setToolTip(
             "Branch to count — your authored commits on this branch\n"
             "in the billing period (sum of per-commit +/- lines)."
@@ -3659,7 +3646,9 @@ class GithubBranchDropdown(QLabel):
         return self._branch
 
     def set_branch(self, branch: str) -> None:
-        self._branch = BRANCH_PREF_DEV if branch == BRANCH_PREF_DEV else BRANCH_PREF_MAIN
+        self._branch = (
+            BRANCH_PREF_DEV if branch == BRANCH_PREF_DEV else BRANCH_PREF_MAIN
+        )
         self._apply()
 
     def _apply(self) -> None:
@@ -3680,9 +3669,8 @@ class GithubBranchDropdown(QLabel):
         super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: ANN001
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and self.rect().contains(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(
+            event.position().toPoint()
         ):
             self._show_menu()
         super().mouseReleaseEvent(event)
@@ -3796,9 +3784,7 @@ class GithubProjectSortDropdown(QLabel):
         font.setWeight(QFont.Weight.DemiBold)
         self.setFont(font)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.setToolTip("Sort projects by commits, PRs, or lines changed")
         self.setStyleSheet(
             """
@@ -3842,9 +3828,8 @@ class GithubProjectSortDropdown(QLabel):
         super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: ANN001
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and self.rect().contains(event.position().toPoint())
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(
+            event.position().toPoint()
         ):
             self._show_menu()
         super().mouseReleaseEvent(event)
@@ -3913,9 +3898,7 @@ def _github_metric_label(text: str, *, color: str) -> QLabel:
     font.setWeight(QFont.Weight.DemiBold)
     lbl.setFont(font)
     lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-    lbl.setStyleSheet(
-        f"color: {color}; background: transparent; border: none;"
-    )
+    lbl.setStyleSheet(f"color: {color}; background: transparent; border: none;")
     return lbl
 
 
@@ -3949,9 +3932,7 @@ class GithubProjectCard(QFrame):
             }
             """
         )
-        self.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         tip = (
             f"Open {self._full_name} on GitHub"
             if self._full_name
@@ -3966,9 +3947,7 @@ class GithubProjectCard(QFrame):
         org_font.setPointSize(8)
         org_font.setWeight(QFont.Weight.DemiBold)
         org_lbl.setFont(org_font)
-        org_lbl.setStyleSheet(
-            "color: #8B95A5; background: transparent; border: none;"
-        )
+        org_lbl.setStyleSheet("color: #8B95A5; background: transparent; border: none;")
         org_lbl.setToolTip(tip)
 
         name_lbl = _ElidedLabel(repo)
@@ -3977,9 +3956,7 @@ class GithubProjectCard(QFrame):
         name_font.setWeight(QFont.Weight.DemiBold)
         name_lbl.setFont(name_font)
         name_lbl.setFullText(repo)
-        name_lbl.setStyleSheet(
-            "color: #E8ECF2; background: transparent; border: none;"
-        )
+        name_lbl.setStyleSheet("color: #E8ECF2; background: transparent; border: none;")
         name_lbl.setToolTip(tip)
 
         title_col = QVBoxLayout()
@@ -4458,9 +4435,7 @@ class GithubSummaryPreview(QFrame):
         ph_font.setPointSize(9)
         placeholder.setFont(ph_font)
         placeholder.setWordWrap(True)
-        placeholder.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
-        )
+        placeholder.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         placeholder.setStyleSheet(
             "color: #7E8694; background: transparent; border: none;"
         )
@@ -4539,9 +4514,7 @@ class GithubSummaryPreview(QFrame):
             )
             self._cards_layout.addWidget(empty)
             self._sync_cards_viewport()
-            QTimer.singleShot(
-                0, lambda: self._sync_cards_viewport(relayout_popup=True)
-            )
+            QTimer.singleShot(0, lambda: self._sync_cards_viewport(relayout_popup=True))
             return
 
         for project in _sort_github_projects(preview.projects, self._sort_mode):
@@ -4550,9 +4523,7 @@ class GithubSummaryPreview(QFrame):
             self._cards_layout.addWidget(card)
         self._sync_cards_viewport()
         # Re-measure after Qt finishes polishing card layouts.
-        QTimer.singleShot(
-            0, lambda: self._sync_cards_viewport(relayout_popup=True)
-        )
+        QTimer.singleShot(0, lambda: self._sync_cards_viewport(relayout_popup=True))
 
 
 class DraggablePanel(QFrame):
@@ -4661,10 +4632,9 @@ class DraggablePanel(QFrame):
             return False
 
         if et == QEvent.Type.MouseButtonPress:
-            if (
-                getattr(event, "button", lambda: None)() == Qt.MouseButton.LeftButton
-                and not self._widget_blocks_drag(obj)
-            ):
+            if getattr(
+                event, "button", lambda: None
+            )() == Qt.MouseButton.LeftButton and not self._widget_blocks_drag(obj):
                 try:
                     self._press_global = event.globalPosition().toPoint()
                 except AttributeError:
@@ -4684,7 +4654,9 @@ class DraggablePanel(QFrame):
                 current = event.globalPosition().toPoint()
             except AttributeError:
                 current = event.globalPos()
-            if (current - self._press_global).manhattanLength() < QApplication.startDragDistance():
+            if (
+                current - self._press_global
+            ).manhattanLength() < QApplication.startDragDistance():
                 return False
             self._start_panel_drag()
             return True
@@ -4807,7 +4779,11 @@ class ReorderablePanelHost(QWidget):
             y = 2
         elif self._drop_index >= len(visible):
             last = self._panels[visible[-1]] if visible else None
-            y = (last.geometry().bottom() - 2) if last is not None else self.height() - 2
+            y = (
+                (last.geometry().bottom() - 2)
+                if last is not None
+                else self.height() - 2
+            )
         else:
             # Map drop index onto visible panels
             count = 0
@@ -4988,9 +4964,9 @@ class SpendPopup(QFrame):
         self._github_rate_limit_backoff_s = 10 * 60
         self._github_fetch_started: set[str] = set()
         self._github_backoff_until: dict[str, float] = {}
-        self._github_sync_request: (
-            tuple[str, int, time_of_day | None, bool] | None
-        ) = None
+        self._github_sync_request: tuple[str, int, time_of_day | None, bool] | None = (
+            None
+        )
         self._github_sync_timer = QTimer(self)
         self._github_sync_timer.setSingleShot(True)
         self._github_sync_timer.timeout.connect(self._flush_github_period_sync)
@@ -5052,7 +5028,9 @@ class SpendPopup(QFrame):
         heading_font.setPointSize(12)
         heading_font.setWeight(QFont.Weight.DemiBold)
         self._heading.setFont(heading_font)
-        self._heading.setStyleSheet("color: #F2F2F2; background: transparent; border: none;")
+        self._heading.setStyleSheet(
+            "color: #F2F2F2; background: transparent; border: none;"
+        )
 
         self._reset_label = QLabel("")
         reset_font = QFont()
@@ -5074,7 +5052,9 @@ class SpendPopup(QFrame):
         self.cursor_ring = self.ring_selector.cursor_ring
         self.other_ring = self.ring_selector.other_ring
         self.grok_ring = self.ring_selector.grok_ring
-        self.ring_selector.selected_metric_changed.connect(self.tray_metric_changed.emit)
+        self.ring_selector.selected_metric_changed.connect(
+            self.tray_metric_changed.emit
+        )
 
         card_layout = QVBoxLayout(self._card)
         card_layout.setContentsMargins(16, 16, 16, 16)
@@ -5088,9 +5068,7 @@ class SpendPopup(QFrame):
         self.composer_history.focused_period_changed.connect(
             self._on_history_period_focused
         )
-        self.composer_history.focused_day_changed.connect(
-            self._on_history_day_focused
-        )
+        self.composer_history.focused_day_changed.connect(self._on_history_day_focused)
         self.github_summary = GithubSummaryPreview()
         self.github_summary.branch_preference_changed.connect(
             self._on_github_branch_preference_changed
@@ -5130,7 +5108,9 @@ class SpendPopup(QFrame):
         status_font = QFont()
         status_font.setPointSize(9)
         self.status.setFont(status_font)
-        self.status.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.status.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self.status.setStyleSheet(
             """
             QLabel {
@@ -5165,9 +5145,7 @@ class SpendPopup(QFrame):
         renewal_day, renewal_time = snap.renewal_boundary()
         self._habits_renewal_day = renewal_day
         self._habits_renewal_time = renewal_time
-        usage = load_usage_preview(
-            renewal_day=renewal_day, renewal_time=renewal_time
-        )
+        usage = load_usage_preview(renewal_day=renewal_day, renewal_time=renewal_time)
         vscdb = peek_cached_vscdb_habits_preview()
         github = peek_cached_github_habits_preview()
         painted = False
@@ -5348,9 +5326,7 @@ class SpendPopup(QFrame):
             day = self._focused_github_day
             if day:
                 try:
-                    collect_label = billing_short_period_label(
-                        date.fromisoformat(day)
-                    )
+                    collect_label = billing_short_period_label(date.fromisoformat(day))
                 except ValueError:
                     collect_label = day
             self.github_summary.show_collecting(period_label=collect_label)
@@ -5467,10 +5443,7 @@ class SpendPopup(QFrame):
                         use_cache=True,
                     )
             return
-        if (
-            not force
-            and self._github_preview_for(period_start) is not None
-        ):
+        if not force and self._github_preview_for(period_start) is not None:
             self._paint_github_for_focus()
             return
         if not force and period_start in self._github_fetch_started:
@@ -5624,9 +5597,7 @@ class SpendPopup(QFrame):
         short = full_name.split("/")[-1] if "/" in full_name else full_name
         self.set_status(f"Updated {short}", clear_after_ms=3000)
 
-    def _on_github_branch_failed(
-        self, gen: int, full_name: str, message: str
-    ) -> None:
+    def _on_github_branch_failed(self, gen: int, full_name: str, message: str) -> None:
         if gen != self._github_branch_gen:
             return
         self._clear_github_branch_loading(full_name)
@@ -5643,9 +5614,7 @@ class SpendPopup(QFrame):
             return
         self._github_branch_pending = None
         full_name, preference = pending
-        self.github_summary.set_project_loading(
-            full_name, True, branch=preference
-        )
+        self.github_summary.set_project_loading(full_name, True, branch=preference)
         self._github_branch_loading = full_name
         self._start_github_branch_worker(full_name, preference)
 
@@ -5745,9 +5714,7 @@ class SpendPopup(QFrame):
             self._habits_pending = (renewal_day, renewal_time, pending_force)
             return
 
-        self._start_habits_worker(
-            renewal_day, renewal_time, use_cache=not force
-        )
+        self._start_habits_worker(renewal_day, renewal_time, use_cache=not force)
 
     def _start_habits_worker(
         self,
@@ -5794,9 +5761,7 @@ class SpendPopup(QFrame):
             return
         renewal_day, renewal_time, force = pending
         self._habits_pending = None
-        self._start_habits_worker(
-            renewal_day, renewal_time, use_cache=not force
-        )
+        self._start_habits_worker(renewal_day, renewal_time, use_cache=not force)
 
     def _on_habits_loaded(
         self,
@@ -5930,16 +5895,15 @@ class SpendPopup(QFrame):
                 0, lambda p=target: self._move_popup_to(p) if self.isVisible() else None
             )
             QTimer.singleShot(
-                50, lambda p=target: self._move_popup_to(p) if self.isVisible() else None
+                50,
+                lambda p=target: self._move_popup_to(p) if self.isVisible() else None,
             )
             # Instant open still notifies so preview→menu flows can continue.
             QTimer.singleShot(
                 0, lambda g=notify_gen: self._emit_open_animation_finished(g)
             )
         else:
-            self._start_open_animation(
-                target, anchor=anchor, notify_gen=notify_gen
-            )
+            self._start_open_animation(target, anchor=anchor, notify_gen=notify_gen)
         self.raise_()
         self.activateWindow()
         self.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
@@ -6038,11 +6002,15 @@ class SpendPopup(QFrame):
                 # XWayland often ignores a single post-show move().
                 QTimer.singleShot(
                     0,
-                    lambda p=target: self._move_popup_to(p) if self.isVisible() else None,
+                    lambda p=target: (
+                        self._move_popup_to(p) if self.isVisible() else None
+                    ),
                 )
                 QTimer.singleShot(
                     50,
-                    lambda p=target: self._move_popup_to(p) if self.isVisible() else None,
+                    lambda p=target: (
+                        self._move_popup_to(p) if self.isVisible() else None
+                    ),
                 )
             self._emit_open_animation_finished(notify_gen)
 
@@ -6212,9 +6180,7 @@ class SpendPopup(QFrame):
             )
         reset_at = snap.effective_usage_reset_at()
         if reset_at is not None:
-            self._reset_label.setText(
-                f"- {format_usage_reset_label(reset_at)}"
-            )
+            self._reset_label.setText(f"- {format_usage_reset_label(reset_at)}")
             self._reset_label.show()
         else:
             self._reset_label.clear()
@@ -6225,7 +6191,9 @@ class SpendPopup(QFrame):
             force=force_habits,
         )
 
-    def set_browser_inaccessible(self, inaccessible: bool, launch_command: str = "") -> None:
+    def set_browser_inaccessible(
+        self, inaccessible: bool, launch_command: str = ""
+    ) -> None:
         """Show or hide the Browser inaccessible banner with a copyable launch command."""
         self._browser_inaccessible = inaccessible
         if inaccessible:
