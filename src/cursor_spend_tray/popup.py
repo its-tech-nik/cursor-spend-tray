@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from datetime import time as time_of_day
@@ -44,6 +46,7 @@ from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QScrollArea,
     QScrollBar,
@@ -3767,6 +3770,53 @@ def _sort_github_projects(
     return sorted(projects, key=key)
 
 
+_FUZZY_BOUNDARY_RE = re.compile(r"[\s_/.:-]")
+
+
+def _fuzzy_score(query: str, haystack: str) -> float:
+    """Subsequence fuzzy score; 0 means no match (same rules as capability-map search)."""
+    if not query:
+        return 1.0
+    if not haystack:
+        return 0.0
+    q = query.lower()
+    h = haystack.lower()
+    qi = 0
+    score = 0.0
+    streak = 0
+    prev = -2
+    for hi, ch in enumerate(h):
+        if qi >= len(q):
+            break
+        if ch != q[qi]:
+            continue
+        streak = streak + 1 if hi == prev + 1 else 1
+        score += 1 + streak * 3
+        if hi == 0 or _FUZZY_BOUNDARY_RE.match(h[hi - 1]):
+            score += 8
+        prev = hi
+        qi += 1
+    if qi != len(q):
+        return 0.0
+    return score / (1 + math.log(1 + len(h)))
+
+
+def _filter_github_projects_by_name(
+    projects: tuple[GithubProjectRow, ...] | list[GithubProjectRow],
+    query: str,
+) -> list[GithubProjectRow]:
+    """Keep projects whose display name fuzzy-matches every whitespace token."""
+    tokens = [t for t in (query or "").strip().lower().split() if t]
+    if not tokens:
+        return list(projects)
+    matched: list[GithubProjectRow] = []
+    for row in projects:
+        name = (row.name or "").strip()
+        if all(_fuzzy_score(token, name) > 0 for token in tokens):
+            matched.append(row)
+    return matched
+
+
 class GithubProjectSortDropdown(QLabel):
     """Sort control for GitHub project cards — click opens commits/PRs/lines menu."""
 
@@ -4132,6 +4182,8 @@ class GithubProjectCard(QFrame):
 
 # How many project cards fit in the GitHub list viewport before scrolling.
 _GITHUB_CARDS_VIEWPORT = 3
+# Overlay scrollbar width — drawn on top of cards so they stay full-bleed like search.
+_GITHUB_CARDS_OVERLAY_BAR_W = 8
 # Natural GithubProjectCard height (org + name + metrics, 9px vertical padding).
 # Must match a real card — a taller guess makes the empty/loading viewport jump.
 _GITHUB_CARD_PLACEHOLDER_H = 54
@@ -4234,6 +4286,37 @@ class GithubSummaryPreview(QFrame):
         chips.addStretch(1)
         chips.addWidget(self._sort_dropdown, stretch=0)
 
+        self._project_search = QLineEdit()
+        self._project_search.setObjectName("githubProjectSearch")
+        self._project_search.setPlaceholderText("Search projects…")
+        self._project_search.setClearButtonEnabled(True)
+        self._project_search.setToolTip("Fuzzy search project names")
+        search_font = QFont()
+        search_font.setPointSize(9)
+        self._project_search.setFont(search_font)
+        self._project_search.setFixedHeight(28)
+        self._project_search.setStyleSheet(
+            """
+            QLineEdit#githubProjectSearch {
+                color: #E8ECF2;
+                background: #1A1E24;
+                border: 1px solid #2F3642;
+                border-radius: 8px;
+                padding: 2px 10px;
+                selection-background-color: #2A3548;
+                selection-color: #F2F4F8;
+            }
+            QLineEdit#githubProjectSearch:hover {
+                border-color: #4A5A72;
+            }
+            QLineEdit#githubProjectSearch:focus {
+                border-color: #5B6B84;
+            }
+            """
+        )
+        self._project_search.textChanged.connect(self._on_project_search_changed)
+        self._project_search.installEventFilter(self)
+
         self._cards_host = QWidget()
         self._cards_host.setObjectName("githubCardsHost")
         self._cards_host.setStyleSheet(
@@ -4262,6 +4345,17 @@ class GithubSummaryPreview(QFrame):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         self._cards_scroll.setWidget(self._cards_host)
+        # Overlay scrollbar keeps cards full-width (aligned with the search bar).
+        self._cards_overlay_bar = QScrollBar(
+            Qt.Orientation.Vertical, self._cards_scroll
+        )
+        self._cards_overlay_bar.setObjectName("githubCardsOverlayBar")
+        self._cards_overlay_bar.hide()
+        inner_bar = self._cards_scroll.verticalScrollBar()
+        self._cards_overlay_bar.valueChanged.connect(inner_bar.setValue)
+        inner_bar.valueChanged.connect(self._sync_cards_overlay_bar_value)
+        inner_bar.rangeChanged.connect(self._on_cards_scroll_range_changed)
+        self._cards_scroll.installEventFilter(self)
         # Start at a full 3-card viewport so the panel never boots collapsed.
         self._reserved_cards_h = self._viewport_height_for_card(self._card_slot_h)
         self._cards_scroll.setFixedHeight(self._reserved_cards_h)
@@ -4282,6 +4376,7 @@ class GithubSummaryPreview(QFrame):
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(8)
         content_layout.addLayout(chips)
+        content_layout.addWidget(self._project_search)
         content_layout.addWidget(self._cards_scroll)
 
         layout = QVBoxLayout(self)
@@ -4295,51 +4390,73 @@ class GithubSummaryPreview(QFrame):
         """Title label — sole drag affordance for reordering this panel."""
         return self._title
 
+    def _sync_cards_overlay_bar_value(self, value: int) -> None:
+        if self._cards_overlay_bar.value() != value:
+            self._cards_overlay_bar.setValue(value)
+
+    def _on_cards_scroll_range_changed(self, minimum: int, maximum: int) -> None:
+        inner = self._cards_scroll.verticalScrollBar()
+        self._cards_overlay_bar.setRange(minimum, maximum)
+        self._cards_overlay_bar.setPageStep(inner.pageStep())
+        self._cards_overlay_bar.setSingleStep(inner.singleStep())
+        self._layout_cards_overlay_bar()
+
+    def _layout_cards_overlay_bar(self) -> None:
+        """Pin the overlay thumb to the scroll area’s right edge (no layout gutter)."""
+        show = self._cards_scroll_needed and self._pointer_inside
+        if not show:
+            self._cards_overlay_bar.hide()
+            return
+        w = _GITHUB_CARDS_OVERLAY_BAR_W
+        geo = self._cards_scroll.rect()
+        self._cards_overlay_bar.setGeometry(max(0, geo.width() - w), 0, w, geo.height())
+        self._cards_overlay_bar.raise_()
+        self._cards_overlay_bar.show()
+
     def _apply_cards_scroll_chrome(self) -> None:
-        """Reserve a scrollbar lane when needed; show the thumb only on hover."""
-        if self._cards_scroll_needed:
-            self._cards_scroll.setVerticalScrollBarPolicy(
-                Qt.ScrollBarPolicy.ScrollBarAlwaysOn
-            )
-        else:
-            self._cards_scroll.setVerticalScrollBarPolicy(
-                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-            )
-        show_thumb = self._cards_scroll_needed and self._pointer_inside
-        handle = "#3A4454" if show_thumb else "transparent"
-        handle_hover = "#4A5A72" if show_thumb else "transparent"
+        """Keep cards full-bleed; overlay a hover-only scrollbar on the right edge."""
+        # Never reserve an in-flow scrollbar lane — that inset the cards vs search.
+        self._cards_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         self._cards_scroll.setStyleSheet(
-            f"""
-            QScrollArea#githubCardsScroll {{
+            """
+            QScrollArea#githubCardsScroll {
                 background: transparent;
                 border: none;
-            }}
-            QScrollArea#githubCardsScroll > QWidget > QWidget {{
+            }
+            QScrollArea#githubCardsScroll > QWidget > QWidget {
                 background: transparent;
-            }}
-            QScrollBar:vertical {{
+            }
+            """
+        )
+        self._cards_overlay_bar.setStyleSheet(
+            f"""
+            QScrollBar#githubCardsOverlayBar {{
                 background: transparent;
-                width: 8px;
-                margin: 0px 0px 0px 6px;
+                width: {_GITHUB_CARDS_OVERLAY_BAR_W}px;
+                margin: 0px;
+                border: none;
             }}
-            QScrollBar::handle:vertical {{
-                background: {handle};
+            QScrollBar#githubCardsOverlayBar::handle {{
+                background: #3A4454;
                 border-radius: 4px;
                 min-height: 24px;
             }}
-            QScrollBar::handle:vertical:hover {{
-                background: {handle_hover};
+            QScrollBar#githubCardsOverlayBar::handle:hover {{
+                background: #4A5A72;
             }}
-            QScrollBar::add-line:vertical,
-            QScrollBar::sub-line:vertical {{
+            QScrollBar#githubCardsOverlayBar::add-line,
+            QScrollBar#githubCardsOverlayBar::sub-line {{
                 height: 0px;
             }}
-            QScrollBar::add-page:vertical,
-            QScrollBar::sub-page:vertical {{
+            QScrollBar#githubCardsOverlayBar::add-page,
+            QScrollBar#githubCardsOverlayBar::sub-page {{
                 background: transparent;
             }}
             """
         )
+        self._layout_cards_overlay_bar()
 
     def enterEvent(self, event) -> None:  # noqa: ANN001
         self._pointer_inside = True
@@ -4451,6 +4568,34 @@ class GithubSummaryPreview(QFrame):
         if self._preview is not None and self._preview.available:
             self.apply_preview(self._preview)
 
+    def _on_project_search_changed(self, _text: str) -> None:
+        if self._preview is None or not self._preview.available:
+            return
+        self._render_project_cards(self._preview)
+
+    def _open_first_search_result(self, *, clear: bool = False) -> None:
+        """Open the first matching project; optionally clear the search afterward."""
+        if not self._project_search.text().strip():
+            return
+        for i in range(self._cards_layout.count()):
+            item = self._cards_layout.itemAt(i)
+            w = item.widget() if item is not None else None
+            if isinstance(w, GithubProjectCard):
+                w._open_repo()
+                if clear:
+                    self._project_search.clear()
+                return
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: ANN001
+        if obj is self._project_search and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                clear = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+                self._open_first_search_result(clear=clear)
+                return True
+        if obj is self._cards_scroll and event.type() == QEvent.Type.Resize:
+            self._layout_cards_overlay_bar()
+        return super().eventFilter(obj, event)
+
     def set_project_loading(
         self, full_name: str, loading: bool, *, branch: str | None = None
     ) -> None:
@@ -4464,6 +4609,51 @@ class GithubSummaryPreview(QFrame):
             if isinstance(w, GithubProjectCard) and w.full_name == target:
                 w.set_loading(loading, branch=branch)
                 return
+
+    def _empty_projects_label(self, text: str) -> QLabel:
+        empty = QLabel(text)
+        empty_font = QFont()
+        empty_font.setPointSize(9)
+        empty.setFont(empty_font)
+        empty.setStyleSheet("color: #7E8694; background: transparent; border: none;")
+        return empty
+
+    def _finish_cards_layout(self) -> None:
+        self._sync_cards_viewport()
+        # Re-measure after Qt finishes polishing card layouts.
+        QTimer.singleShot(0, lambda: self._sync_cards_viewport(relayout_popup=True))
+
+    def _render_project_cards(self, preview: GithubHabitsPreview) -> None:
+        """Rebuild project cards for the current sort + name search filter."""
+        self._clear_cards()
+        # Day drill-down labels are short ("Oct 20"); period labels contain an en-dash.
+        day_scoped = bool(preview.period_label) and "–" not in preview.period_label
+        query = self._project_search.text()
+
+        if not preview.projects:
+            empty_text = (
+                f"No authored commits on {preview.period_label}"
+                if day_scoped
+                else "No authored commits or PRs in this billing period"
+            )
+            self._cards_layout.addWidget(self._empty_projects_label(empty_text))
+            self._finish_cards_layout()
+            return
+
+        sorted_projects = _sort_github_projects(preview.projects, self._sort_mode)
+        projects = _filter_github_projects_by_name(sorted_projects, query)
+        if not projects:
+            self._cards_layout.addWidget(
+                self._empty_projects_label("No matching projects")
+            )
+            self._finish_cards_layout()
+            return
+
+        for project in projects:
+            card = GithubProjectCard(project)
+            card.branch_changed.connect(self.branch_preference_changed.emit)
+            self._cards_layout.addWidget(card)
+        self._finish_cards_layout()
 
     def apply_preview(self, preview: GithubHabitsPreview) -> None:
         self._preview = preview
@@ -4499,31 +4689,7 @@ class GithubSummaryPreview(QFrame):
             _format_signed_lines(preview.total_deletions, positive=False)
         )
 
-        if not preview.projects:
-            empty_text = (
-                f"No authored commits on {preview.period_label}"
-                if day_scoped
-                else "No authored commits or PRs in this billing period"
-            )
-            empty = QLabel(empty_text)
-            empty_font = QFont()
-            empty_font.setPointSize(9)
-            empty.setFont(empty_font)
-            empty.setStyleSheet(
-                "color: #7E8694; background: transparent; border: none;"
-            )
-            self._cards_layout.addWidget(empty)
-            self._sync_cards_viewport()
-            QTimer.singleShot(0, lambda: self._sync_cards_viewport(relayout_popup=True))
-            return
-
-        for project in _sort_github_projects(preview.projects, self._sort_mode):
-            card = GithubProjectCard(project)
-            card.branch_changed.connect(self.branch_preference_changed.emit)
-            self._cards_layout.addWidget(card)
-        self._sync_cards_viewport()
-        # Re-measure after Qt finishes polishing card layouts.
-        QTimer.singleShot(0, lambda: self._sync_cards_viewport(relayout_popup=True))
+        self._render_project_cards(preview)
 
 
 class DraggablePanel(QFrame):
@@ -4589,6 +4755,7 @@ class DraggablePanel(QFrame):
                     PeriodNavButton,
                     GithubBranchDropdown,
                     GithubProjectSortDropdown,
+                    QLineEdit,
                     QScrollBar,
                 ),
             ):
