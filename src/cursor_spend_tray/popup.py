@@ -919,78 +919,6 @@ class ChartSeries:
     point_labels: bool = False  # draw raw values above non-zero points
 
 
-class ChartValueCard(QWidget):
-    """Hover readout drawn in its own window so the chart cannot clip it."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowFlags(
-            Qt.WindowType.ToolTip
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.NoDropShadowWindowHint
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self._font = QFont()
-        self._font.setPointSize(8)
-        self._lines: list[tuple[str, QColor]] = []
-
-    def set_lines(self, lines: list[tuple[str, str]]) -> None:
-        self._lines = [(text, QColor(color)) for text, color in lines]
-        metrics = QFontMetrics(self._font)
-        text_w = max(
-            (metrics.horizontalAdvance(text) for text, _ in self._lines), default=40
-        )
-        width = text_w + 16
-        height = metrics.height() * max(1, len(self._lines)) + 10
-        self.setFixedSize(width, height)
-        self.update()
-
-    def place(self, anchor: QPoint) -> None:
-        """Put the card beside a global point, kept on screen, not inside the chart."""
-        screen = QGuiApplication.screenAt(anchor) or QGuiApplication.primaryScreen()
-        geo = (
-            screen.availableGeometry()
-            if screen is not None
-            else QRect(0, 0, 1920, 1080)
-        )
-        width, height = self.width(), self.height()
-        x = anchor.x() + 10
-        if x + width > geo.right() - 4:
-            x = anchor.x() - width - 10
-        x = max(geo.left() + 4, min(x, geo.right() - width - 4))
-        y = anchor.y() + 4
-        if y + height > geo.bottom() - 4:
-            y = geo.bottom() - 4 - height
-        y = max(geo.top() + 4, y)
-        self.move(x, y)
-        self.show()
-        self.raise_()
-
-    def paintEvent(self, event) -> None:  # noqa: ANN001
-        del event
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setFont(self._font)
-        card = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
-        painter.setBrush(QColor(20, 24, 32, 230))
-        painter.setPen(QPen(QColor("#3A465A"), 1))
-        painter.drawRoundedRect(card, 6, 6)
-        metrics = painter.fontMetrics()
-        ty = 5.0
-        for text, color in self._lines:
-            painter.setPen(color)
-            painter.drawText(
-                QRectF(8, ty, self.width() - 12, metrics.height()),
-                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                text,
-            )
-            ty += metrics.height()
-        painter.end()
-
-
 def _format_chart_value(value: float | None, unit: str = "") -> str:
     if value is None:
         return "—"
@@ -1032,7 +960,10 @@ class MultiSeriesHistoryChart(QWidget):
         self._footer_caption = ""
         self._footer_nav_visible = False
         self._plot = QRectF()
-        self._value_card = ChartValueCard(self)
+        # In-chart hover readout (never a top-level window — those flash with
+        # title-bar chrome under Plasma/XWayland when briefly mapped).
+        self._hover_lines: list[tuple[str, QColor]] = []
+        self._hover_anchor_x: float | None = None
         self._nav_prev = PeriodNavButton("‹", self)
         self._nav_next = PeriodNavButton("›", self)
         self._nav_prev.setToolTip("Previous billing period")
@@ -1081,12 +1012,13 @@ class MultiSeriesHistoryChart(QWidget):
         names = {s.name for s in self._series}
         self._hidden &= names
         self._hover_index = None
+        self._hover_lines = []
+        self._hover_anchor_x = None
         self._selected_index = (
             self._labels.index(selected_label)
             if selected_label in self._labels
             else None
         )
-        self._value_card.hide()
         self.setFixedHeight(self._fixed_height())
         self.updateGeometry()
         self.update()
@@ -1198,12 +1130,14 @@ class MultiSeriesHistoryChart(QWidget):
 
     def leaveEvent(self, event) -> None:  # noqa: ANN001
         self._hover_index = None
-        self._value_card.hide()
+        self._hover_lines = []
+        self._hover_anchor_x = None
         self.update()
         super().leaveEvent(event)
 
     def hideEvent(self, event) -> None:  # noqa: ANN001
-        self._value_card.hide()
+        self._hover_lines = []
+        self._hover_anchor_x = None
         super().hideEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: ANN001
@@ -1228,6 +1162,7 @@ class MultiSeriesHistoryChart(QWidget):
             self._selected_index = None if idx == self._selected_index else idx
             self.update()
             self.period_selected.emit(self._selected_index)
+            self._sync_value_card()
         super().mousePressEvent(event)
 
     def _sync_value_card(self) -> None:
@@ -1238,7 +1173,10 @@ class MultiSeriesHistoryChart(QWidget):
             or self._plot.width() <= 0
             or not self.isVisible()
         ):
-            self._value_card.hide()
+            if self._hover_lines or self._hover_anchor_x is not None:
+                self._hover_lines = []
+                self._hover_anchor_x = None
+                self.update()
             return
         n = len(self._labels)
         x = (
@@ -1251,8 +1189,8 @@ class MultiSeriesHistoryChart(QWidget):
             header += f" · {self._weights[idx]}"
         if self._plan_change_index is not None and idx == self._plan_change_index:
             header += " · plan change"
-        lines = [(header, "#D5DEEA")]
-        value_lines: list[tuple[str, str]] = []
+        lines: list[tuple[str, QColor]] = [(header, QColor("#D5DEEA"))]
+        value_lines: list[tuple[str, QColor]] = []
         for series in self._visible_series():
             raw = series.values[idx] if idx < len(series.values) else None
             if raw is None:
@@ -1260,7 +1198,7 @@ class MultiSeriesHistoryChart(QWidget):
             value_lines.append(
                 (
                     f"{series.name}: {_format_chart_value(raw, series.unit)}",
-                    series.color,
+                    QColor(series.color),
                 )
             )
         # Only annotate the change slot when both eras actually contribute values.
@@ -1269,11 +1207,47 @@ class MultiSeriesHistoryChart(QWidget):
             and idx == self._plan_change_index
             and len(value_lines) >= 2
         ):
-            lines.append(("prior plan ends · new plan starts", "#8B8496"))
+            lines.append(("prior plan ends · new plan starts", QColor("#8B8496")))
         lines.extend(value_lines)
-        self._value_card.set_lines(lines)
-        anchor = self.mapToGlobal(QPoint(int(round(x)), int(round(self._plot.top()))))
-        self._value_card.place(anchor)
+        self._hover_lines = lines
+        self._hover_anchor_x = float(x)
+        self.update()
+
+    def _paint_hover_value_card(self, painter: QPainter) -> None:
+        """Draw the hover readout inside the chart — never a top-level window."""
+        if not self._hover_lines or self._hover_anchor_x is None:
+            return
+        font = QFont()
+        font.setPointSize(8)
+        painter.setFont(font)
+        metrics = painter.fontMetrics()
+        text_w = max(
+            (metrics.horizontalAdvance(text) for text, _ in self._hover_lines),
+            default=40,
+        )
+        width = text_w + 16
+        height = metrics.height() * max(1, len(self._hover_lines)) + 10
+        # Prefer to the right of the crosshair; flip left if it would clip.
+        x = self._hover_anchor_x + 10.0
+        if x + width > self._plot.right() - 2:
+            x = self._hover_anchor_x - width - 10.0
+        x = max(self._plot.left() + 2.0, min(x, self._plot.right() - width - 2.0))
+        y = self._plot.top() + 4.0
+        if y + height > self._plot.bottom() - 2:
+            y = max(self._plot.top() + 2.0, self._plot.bottom() - height - 2.0)
+        card = QRectF(x, y, width, height)
+        painter.setBrush(QColor(20, 24, 32, 230))
+        painter.setPen(QPen(QColor("#3A465A"), 1))
+        painter.drawRoundedRect(card, 6, 6)
+        ty = y + 5.0
+        for text, color in self._hover_lines:
+            painter.setPen(color)
+            painter.drawText(
+                QRectF(x + 8, ty, width - 12, metrics.height()),
+                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                text,
+            )
+            ty += metrics.height()
 
     def _normalized_points(self, series: ChartSeries) -> list[QPointF | None]:
         values = series.values
@@ -1392,7 +1366,7 @@ class MultiSeriesHistoryChart(QWidget):
                 QPointF(x, self._plot.top()), QPointF(x, self._plot.bottom())
             )
 
-        # Hover crosshair + value card
+        # Hover crosshair + in-chart value card (no top-level tip window).
         if self._hover_index is not None and 0 <= self._hover_index < len(self._labels):
             idx = self._hover_index
             n = len(self._labels)
@@ -1405,6 +1379,7 @@ class MultiSeriesHistoryChart(QWidget):
             painter.drawLine(
                 QPointF(x, self._plot.top()), QPointF(x, self._plot.bottom())
             )
+        self._paint_hover_value_card(painter)
 
         self._paint_footer_caption(painter, floor_y)
         painter.end()
@@ -4094,6 +4069,35 @@ class GithubProjectCard(QFrame):
     def full_name(self) -> str:
         return self._full_name
 
+    def apply_project(
+        self,
+        project: GithubProjectRow,
+        *,
+        day_scoped: bool = False,
+    ) -> None:
+        """Update metrics in place — used for day filters without recreating the card."""
+        self._full_name = (project.full_name or "").strip()
+        tip = (
+            f"Open {self._full_name} on GitHub"
+            if self._full_name
+            else "Open repository on GitHub"
+        )
+        self.setToolTip(tip)
+        self._branch_toggle.set_branch(project.branch_preference or BRANCH_PREF_MAIN)
+        self._metric_commits.setText(
+            f"{project.commit_count} commit"
+            if project.commit_count == 1
+            else f"{project.commit_count} commits"
+        )
+        self._metric_prs.setText(f"{project.pr_count} PRs")
+        self._metric_prs.setVisible(not day_scoped)
+        self._metric_added.setText(
+            _format_signed_lines(project.additions, positive=True)
+        )
+        self._metric_removed.setText(
+            _format_signed_lines(project.deletions, positive=False)
+        )
+
     def set_loading(self, loading: bool, *, branch: str | None = None) -> None:
         """Show a per-card fetch state without removing sibling projects."""
         self._loading = bool(loading)
@@ -4191,6 +4195,10 @@ _GITHUB_CARD_PLACEHOLDER_H = 54
 
 def _probe_github_card_height() -> int:
     """Measure one off-screen project card so empty/loading match a full row."""
+    # Must not be a free top-level widget — Qt would map a decorated window briefly.
+    host = QWidget()
+    host.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    host.setWindowFlags(Qt.WindowType.Tool)
     probe = GithubProjectCard(
         GithubProjectRow(
             name="repo",
@@ -4200,12 +4208,13 @@ def _probe_github_card_height() -> int:
             additions=0,
             deletions=0,
             branch_preference=BRANCH_PREF_MAIN,
-        )
+        ),
+        parent=host,
     )
     probe.ensurePolished()
     probe.adjustSize()
     h = max(probe.sizeHint().height(), probe.minimumSizeHint().height())
-    probe.deleteLater()
+    host.deleteLater()
     if h <= 0:
         return _GITHUB_CARD_PLACEHOLDER_H
     return min(h, _GITHUB_CARD_PLACEHOLDER_H * 2)
@@ -4272,7 +4281,12 @@ class GithubSummaryPreview(QFrame):
             "−—", fg="#D9897A", bg="#241A1A", border="#46302F"
         )
         self._sort_mode: GithubProjectSort = load_github_project_sort()
+        # Full billing-period preview (source of truth). Day clicks only filter this.
+        self._period_preview: GithubHabitsPreview | None = None
         self._preview: GithubHabitsPreview | None = None
+        self._focused_day: str | None = None
+        self._cards_by_name: dict[str, GithubProjectCard] = {}
+        self._empty_label: QLabel | None = None
         self._sort_dropdown = GithubProjectSortDropdown()
         self._sort_dropdown.set_sort_mode(self._sort_mode)
         self._sort_dropdown.changed.connect(self._on_sort_changed)
@@ -4468,13 +4482,6 @@ class GithubSummaryPreview(QFrame):
         self._apply_cards_scroll_chrome()
         super().leaveEvent(event)
 
-    def _clear_cards(self) -> None:
-        while self._cards_layout.count():
-            item = self._cards_layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-
     def _viewport_height_for_card(self, card_h: int) -> int:
         """Always reserve room for ``_GITHUB_CARDS_VIEWPORT`` project rows."""
         spacing = self._cards_layout.spacing()
@@ -4542,36 +4549,22 @@ class GithubSummaryPreview(QFrame):
             if label
             else "Collecting commits for this billing period…"
         )
+        self._period_preview = None
         self._preview = None
+        self._focused_day = None
         self._clear_cards()
         self._fallback.hide()
         self._content.show()
-
-        placeholder = QLabel(message)
-        ph_font = QFont()
-        ph_font.setPointSize(9)
-        placeholder.setFont(ph_font)
-        placeholder.setWordWrap(True)
-        placeholder.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        placeholder.setStyleSheet(
-            "color: #7E8694; background: transparent; border: none;"
-        )
-        placeholder.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
-        self._cards_layout.addWidget(placeholder)
+        self._show_empty_message(message)
         self._apply_fixed_cards_viewport(card_count=0)
 
     def _on_sort_changed(self, sort: str) -> None:
         self._sort_mode = normalize_github_project_sort(sort)
         save_github_project_sort(self._sort_mode)
-        if self._preview is not None and self._preview.available:
-            self.apply_preview(self._preview)
+        self._paint_filtered_cards()
 
     def _on_project_search_changed(self, _text: str) -> None:
-        if self._preview is None or not self._preview.available:
-            return
-        self._render_project_cards(self._preview)
+        self._paint_filtered_cards()
 
     def _open_first_search_result(self, *, clear: bool = False) -> None:
         """Open the first matching project; optionally clear the search afterward."""
@@ -4580,7 +4573,7 @@ class GithubSummaryPreview(QFrame):
         for i in range(self._cards_layout.count()):
             item = self._cards_layout.itemAt(i)
             w = item.widget() if item is not None else None
-            if isinstance(w, GithubProjectCard):
+            if isinstance(w, GithubProjectCard) and w.isVisible():
                 w._open_repo()
                 if clear:
                     self._project_search.clear()
@@ -4610,69 +4603,153 @@ class GithubSummaryPreview(QFrame):
                 w.set_loading(loading, branch=branch)
                 return
 
-    def _empty_projects_label(self, text: str) -> QLabel:
-        empty = QLabel(text)
-        empty_font = QFont()
-        empty_font.setPointSize(9)
-        empty.setFont(empty_font)
-        empty.setStyleSheet("color: #7E8694; background: transparent; border: none;")
-        return empty
+    def _ensure_empty_label(self) -> QLabel:
+        if self._empty_label is None:
+            empty = QLabel("", self._cards_host)
+            empty_font = QFont()
+            empty_font.setPointSize(9)
+            empty.setFont(empty_font)
+            empty.setStyleSheet(
+                "color: #7E8694; background: transparent; border: none;"
+            )
+            empty.hide()
+            self._empty_label = empty
+        return self._empty_label
 
-    def _finish_cards_layout(self) -> None:
-        self._sync_cards_viewport()
+    def _show_empty_message(self, text: str) -> None:
+        label = self._ensure_empty_label()
+        label.setText(text)
+        label.show()
+        if self._cards_layout.indexOf(label) < 0:
+            self._cards_layout.addWidget(label)
+
+    def _hide_empty_message(self) -> None:
+        if self._empty_label is None:
+            return
+        self._empty_label.hide()
+
+    def _finish_cards_layout(self, *, visible_cards: int = 0) -> None:
+        self._apply_fixed_cards_viewport(card_count=visible_cards)
         # Re-measure after Qt finishes polishing card layouts.
-        QTimer.singleShot(0, lambda: self._sync_cards_viewport(relayout_popup=True))
+        QTimer.singleShot(
+            0,
+            lambda: self._apply_fixed_cards_viewport(
+                card_count=visible_cards, relayout_popup=True
+            ),
+        )
 
-    def _render_project_cards(self, preview: GithubHabitsPreview) -> None:
-        """Rebuild project cards for the current sort + name search filter."""
-        self._clear_cards()
+    def _clear_cards(self) -> None:
+        """Remove every card/placeholder from the layout (period change / loading)."""
+        while self._cards_layout.count():
+            item = self._cards_layout.takeAt(0)
+            w = item.widget()
+            if w is None:
+                continue
+            if w is self._empty_label:
+                w.hide()
+                continue
+            w.hide()
+            w.deleteLater()
+        self._cards_by_name.clear()
+
+    @staticmethod
+    def _is_day_scoped_preview(preview: GithubHabitsPreview) -> bool:
         # Day drill-down labels are short ("Oct 20"); period labels contain an en-dash.
-        day_scoped = bool(preview.period_label) and "–" not in preview.period_label
-        query = self._project_search.text()
+        return bool(preview.period_label) and "–" not in preview.period_label
+
+    def _sync_period_cards(self, preview: GithubHabitsPreview) -> None:
+        """Create/reuse/drop cards for the period project set — no day filtering yet."""
+        wanted = {
+            (p.full_name or "").strip(): p
+            for p in preview.projects
+            if (p.full_name or "").strip()
+        }
+        # Drop cards for repos no longer in the period.
+        for full_name, card in list(self._cards_by_name.items()):
+            if full_name not in wanted:
+                self._cards_layout.removeWidget(card)
+                card.hide()
+                card.deleteLater()
+                del self._cards_by_name[full_name]
+        # Create missing cards (always parented to the host).
+        for full_name, project in wanted.items():
+            if full_name in self._cards_by_name:
+                continue
+            card = GithubProjectCard(
+                project,
+                parent=self._cards_host,
+            )
+            card.branch_changed.connect(self.branch_preference_changed.emit)
+            card.hide()
+            self._cards_by_name[full_name] = card
+
+    def _visible_projects_for_paint(
+        self, preview: GithubHabitsPreview
+    ) -> list[GithubProjectRow]:
+        sorted_projects = _sort_github_projects(preview.projects, self._sort_mode)
+        return _filter_github_projects_by_name(
+            sorted_projects, self._project_search.text()
+        )
+
+    def _paint_filtered_cards(self) -> None:
+        """Show/hide/update existing cards for the current day + search + sort."""
+        preview = self._preview
+        if preview is None or not preview.available:
+            return
+        day_scoped = self._focused_day is not None
+        projects = self._visible_projects_for_paint(preview)
+        self._hide_empty_message()
 
         if not preview.projects:
+            for card in self._cards_by_name.values():
+                self._cards_layout.removeWidget(card)
+                card.hide()
             empty_text = (
                 f"No authored commits on {preview.period_label}"
                 if day_scoped
                 else "No authored commits or PRs in this billing period"
             )
-            self._cards_layout.addWidget(self._empty_projects_label(empty_text))
-            self._finish_cards_layout()
+            self._show_empty_message(empty_text)
+            self._finish_cards_layout(visible_cards=0)
             return
 
-        sorted_projects = _sort_github_projects(preview.projects, self._sort_mode)
-        projects = _filter_github_projects_by_name(sorted_projects, query)
         if not projects:
-            self._cards_layout.addWidget(
-                self._empty_projects_label("No matching projects")
-            )
-            self._finish_cards_layout()
+            for card in self._cards_by_name.values():
+                self._cards_layout.removeWidget(card)
+                card.hide()
+            self._show_empty_message("No matching projects")
+            self._finish_cards_layout(visible_cards=0)
             return
 
+        visible_names = {(p.full_name or "").strip() for p in projects}
+        for full_name, card in self._cards_by_name.items():
+            if full_name not in visible_names:
+                self._cards_layout.removeWidget(card)
+                card.hide()
+
+        # Re-order visible cards in the layout without recreating widgets.
         for project in projects:
-            card = GithubProjectCard(project)
-            card.branch_changed.connect(self.branch_preference_changed.emit)
+            full_name = (project.full_name or "").strip()
+            card = self._cards_by_name.get(full_name)
+            if card is None:
+                continue
+            card.apply_project(
+                project,
+                day_scoped=day_scoped,
+            )
+            self._cards_layout.removeWidget(card)
             self._cards_layout.addWidget(card)
-        self._finish_cards_layout()
+            card.show()
+        self._finish_cards_layout(visible_cards=len(projects))
 
-    def apply_preview(self, preview: GithubHabitsPreview) -> None:
-        self._preview = preview
-        self._clear_cards()
-        if not preview.available:
-            self._content.hide()
-            self._window.setText("")
-            self._fallback.setText(preview.error_message or "Unavailable")
-            self._fallback.show()
-            return
-
-        self._fallback.hide()
-        self._content.show()
-        period = preview.period_label or "this period"
+    def _update_summary_chips(self, preview: GithubHabitsPreview) -> None:
+        day_scoped = self._focused_day is not None
+        if day_scoped:
+            label = preview.period_label or self._focused_day or "this day"
+        else:
+            label = preview.period_label or "this period"
         login = f" · @{preview.login}" if preview.login else ""
-        self._window.setText(f"{period}{login}")
-
-        # Day drill-down labels are short ("Oct 20"); period labels contain an en-dash.
-        day_scoped = bool(preview.period_label) and "–" not in preview.period_label
+        self._window.setText(f"{label}{login}")
 
         self._chip_commits.setText(
             f"{preview.total_commits} commit"
@@ -4689,7 +4766,70 @@ class GithubSummaryPreview(QFrame):
             _format_signed_lines(preview.total_deletions, positive=False)
         )
 
-        self._render_project_cards(preview)
+    def apply_preview(
+        self,
+        preview: GithubHabitsPreview,
+        *,
+        day: str | None = None,
+    ) -> None:
+        """Load a billing-period GitHub preview; optionally filter to ``day``.
+
+        Day selection only filters already-loaded ``day_stats`` — it does not
+        recreate cards or hit ``gh`` again.
+        """
+        if not preview.available:
+            self._period_preview = None
+            self._preview = preview
+            self._focused_day = None
+            self._clear_cards()
+            self._content.hide()
+            self._window.setText("")
+            self._fallback.setText(preview.error_message or "Unavailable")
+            self._fallback.show()
+            return
+
+        # Day-scoped snapshots are display-only; keep the real period body if we
+        # already have it for this period_start.
+        if self._is_day_scoped_preview(preview):
+            if not (
+                self._period_preview is not None
+                and self._period_preview.available
+                and self._period_preview.period_start == preview.period_start
+            ):
+                self._period_preview = preview
+            if day is not None:
+                self._focused_day = day.strip() or None
+        else:
+            same_period = (
+                self._period_preview is not None
+                and self._period_preview.available
+                and self._period_preview.period_start == preview.period_start
+            )
+            self._period_preview = preview
+            if day is not None:
+                self._focused_day = day.strip() or None
+            elif not same_period:
+                self._focused_day = None
+
+        self._fallback.hide()
+        self._content.show()
+        self._sync_period_cards(self._period_preview or preview)
+        self.filter_to_day(self._focused_day)
+
+    def filter_to_day(self, day: str | None) -> None:
+        """Filter the already-loaded period down to one calendar day (or clear)."""
+        if self._period_preview is None or not self._period_preview.available:
+            return
+        self._focused_day = (
+            day.strip() if isinstance(day, str) and day.strip() else None
+        )
+        if self._focused_day and self._period_preview.has_day_stats():
+            display = github_preview_for_day(self._period_preview, self._focused_day)
+        else:
+            display = self._period_preview
+        self._preview = display
+        self._update_summary_chips(display)
+        self._paint_filtered_cards()
 
 
 class DraggablePanel(QFrame):
@@ -5413,13 +5553,10 @@ class SpendPopup(QFrame):
         if cached is None:
             return
         day = self._focused_github_day
-        if day and cached.has_day_stats():
-            self.github_summary.apply_preview(github_preview_for_day(cached, day))
-        else:
-            # Show period totals while a one-shot day-stats upgrade may be pending.
-            self.github_summary.apply_preview(cached)
-            if day and not cached.has_day_stats():
-                self._request_github_day_stats_upgrade(period)
+        # Period body loads/reuses cards once; day clicks only filter in place.
+        self.github_summary.apply_preview(cached, day=day)
+        if day and not cached.has_day_stats():
+            self._request_github_day_stats_upgrade(period)
         loading = self._github_branch_loading
         if loading:
             self.github_summary.set_project_loading(loading, True)
