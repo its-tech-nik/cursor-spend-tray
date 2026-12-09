@@ -41,7 +41,12 @@ _BRANCH_COMMITS_CAP = 300
 
 BRANCH_PREF_MAIN = "main"
 BRANCH_PREF_DEV = "dev"
-BRANCH_PREFS: tuple[str, ...] = (BRANCH_PREF_MAIN, BRANCH_PREF_DEV)
+BRANCH_PREF_STAGING = "staging"
+BRANCH_PREFS: tuple[str, ...] = (
+    BRANCH_PREF_MAIN,
+    BRANCH_PREF_DEV,
+    BRANCH_PREF_STAGING,
+)
 
 _REPO_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
 _SHA_RE = re.compile(r"[0-9a-fA-F]{7,40}")
@@ -147,19 +152,19 @@ def invalidate_github_habits_cache() -> None:
 
 
 def normalize_branch_preference(value: object, *, default_branch: str = "main") -> str:
-    """Return ``main`` or ``dev``. Unknown / ``auto`` fall back to the repo default."""
+    """Return ``main``, ``dev``, or ``staging``. Unknown / ``auto`` fall back to the repo default."""
     text = str(value or "").strip().lower()
     if text in BRANCH_PREFS:
         return text
-    # Legacy "auto" and missing prefs → whichever of main/dev matches the default branch.
+    # Legacy "auto" and missing prefs → whichever tracked branch matches the default.
     return default_branch_preference(default_branch)
 
 
 def default_branch_preference(default_branch: str) -> str:
-    """Initial selection: ``dev`` only when that is the repo default, else ``main``."""
+    """Initial selection: match a known tracked branch when that is the repo default."""
     default = (default_branch or "main").strip().lower() or "main"
-    if default == BRANCH_PREF_DEV:
-        return BRANCH_PREF_DEV
+    if default in BRANCH_PREFS:
+        return default
     return BRANCH_PREF_MAIN
 
 
@@ -168,7 +173,7 @@ def resolve_track_branch(preference: str, default_branch: str = "main") -> str:
 
 
 def load_github_branch_prefs() -> dict[str, str]:
-    """Map ``owner/repo`` → ``main`` | ``dev``."""
+    """Map ``owner/repo`` → ``main`` | ``dev`` | ``staging``."""
     path = _branch_prefs_path()
     if not path.is_file():
         return {}
@@ -190,7 +195,7 @@ def load_github_branch_prefs() -> dict[str, str]:
 
 
 def save_github_branch_pref(full_name: str, preference: str) -> None:
-    """Persist one repo's ``main``/``dev`` choice.
+    """Persist one repo's ``main`` / ``dev`` / ``staging`` choice.
 
     Does not wipe the multi-period habits cache — callers refresh the affected
     project and rewrite that period (and the prefs fingerprint) in place.

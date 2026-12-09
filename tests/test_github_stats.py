@@ -12,6 +12,7 @@ from unittest.mock import patch
 from cursor_spend_tray.github_stats import (
     BRANCH_PREF_DEV,
     BRANCH_PREF_MAIN,
+    BRANCH_PREF_STAGING,
     CACHE_VERSION,
     GithubDayStat,
     GithubHabitsPreview,
@@ -37,6 +38,7 @@ class BranchPreferenceTests(unittest.TestCase):
     def test_default_pref_follows_repo_default(self) -> None:
         self.assertEqual(default_branch_preference("main"), BRANCH_PREF_MAIN)
         self.assertEqual(default_branch_preference("dev"), BRANCH_PREF_DEV)
+        self.assertEqual(default_branch_preference("staging"), BRANCH_PREF_STAGING)
         self.assertEqual(default_branch_preference("master"), BRANCH_PREF_MAIN)
 
     def test_normalize_maps_auto_to_default(self) -> None:
@@ -48,7 +50,16 @@ class BranchPreferenceTests(unittest.TestCase):
             normalize_branch_preference("main", default_branch="dev"),
             BRANCH_PREF_MAIN,
         )
+        self.assertEqual(
+            normalize_branch_preference("staging", default_branch="main"),
+            BRANCH_PREF_STAGING,
+        )
+        self.assertEqual(
+            normalize_branch_preference("auto", default_branch="staging"),
+            BRANCH_PREF_STAGING,
+        )
         self.assertEqual(resolve_track_branch(BRANCH_PREF_DEV), "dev")
+        self.assertEqual(resolve_track_branch(BRANCH_PREF_STAGING), "staging")
 
 
 class MergeCommitTests(unittest.TestCase):

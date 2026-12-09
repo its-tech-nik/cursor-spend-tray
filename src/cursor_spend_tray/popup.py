@@ -78,6 +78,8 @@ from .billing import short_period_label as billing_short_period_label
 from .github_stats import (
     BRANCH_PREF_DEV,
     BRANCH_PREF_MAIN,
+    BRANCH_PREF_STAGING,
+    BRANCH_PREFS,
     GithubHabitsPreview,
     GithubProjectRow,
     collect_github_habits_preview,
@@ -3582,13 +3584,14 @@ class _ElidedLabel(QLabel):
 
 
 class GithubBranchDropdown(QLabel):
-    """Minimal branch picker — shows the active branch; click opens main/dev menu."""
+    """Minimal branch picker — shows the active branch; click opens main/dev/staging menu."""
 
     changed = pyqtSignal(str)
 
     _OPTIONS: tuple[tuple[str, str], ...] = (
         (BRANCH_PREF_MAIN, "main"),
         (BRANCH_PREF_DEV, "dev"),
+        (BRANCH_PREF_STAGING, "staging"),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -3624,9 +3627,8 @@ class GithubBranchDropdown(QLabel):
         return self._branch
 
     def set_branch(self, branch: str) -> None:
-        self._branch = (
-            BRANCH_PREF_DEV if branch == BRANCH_PREF_DEV else BRANCH_PREF_MAIN
-        )
+        text = (branch or "").strip().lower()
+        self._branch = text if text in BRANCH_PREFS else BRANCH_PREF_MAIN
         self._apply()
 
     def _apply(self) -> None:
@@ -3708,7 +3710,7 @@ class GithubBranchDropdown(QLabel):
         if chosen is None:
             return
         value = str(chosen.data() or "")
-        if value not in (BRANCH_PREF_MAIN, BRANCH_PREF_DEV) or value == self._branch:
+        if value not in BRANCH_PREFS or value == self._branch:
             return
         self.set_branch(value)
         self.changed.emit(value)
@@ -4218,6 +4220,10 @@ def _probe_github_card_height() -> int:
     if h <= 0:
         return _GITHUB_CARD_PLACEHOLDER_H
     return min(h, _GITHUB_CARD_PLACEHOLDER_H * 2)
+
+
+# Distinguish "omit day" (preserve drill-down on refresh) from ``day=None`` (clear).
+_GITHUB_DAY_UNSET = object()
 
 
 class GithubSummaryPreview(QFrame):
@@ -4770,12 +4776,16 @@ class GithubSummaryPreview(QFrame):
         self,
         preview: GithubHabitsPreview,
         *,
-        day: str | None = None,
+        day: str | None | object = _GITHUB_DAY_UNSET,
     ) -> None:
         """Load a billing-period GitHub preview; optionally filter to ``day``.
 
         Day selection only filters already-loaded ``day_stats`` — it does not
         recreate cards or hit ``gh`` again.
+
+        Pass ``day`` explicitly to set or clear the drill-down (``None`` = whole
+        period). Omit ``day`` to preserve the current drill-down across
+        same-period refreshes.
         """
         if not preview.available:
             self._period_preview = None
@@ -4788,6 +4798,13 @@ class GithubSummaryPreview(QFrame):
             self._fallback.show()
             return
 
+        def _apply_day_arg() -> None:
+            if day is _GITHUB_DAY_UNSET:
+                return
+            self._focused_day = (
+                day.strip() if isinstance(day, str) and day.strip() else None
+            )
+
         # Day-scoped snapshots are display-only; keep the real period body if we
         # already have it for this period_start.
         if self._is_day_scoped_preview(preview):
@@ -4797,8 +4814,7 @@ class GithubSummaryPreview(QFrame):
                 and self._period_preview.period_start == preview.period_start
             ):
                 self._period_preview = preview
-            if day is not None:
-                self._focused_day = day.strip() or None
+            _apply_day_arg()
         else:
             same_period = (
                 self._period_preview is not None
@@ -4806,10 +4822,11 @@ class GithubSummaryPreview(QFrame):
                 and self._period_preview.period_start == preview.period_start
             )
             self._period_preview = preview
-            if day is not None:
-                self._focused_day = day.strip() or None
-            elif not same_period:
-                self._focused_day = None
+            if day is _GITHUB_DAY_UNSET:
+                if not same_period:
+                    self._focused_day = None
+            else:
+                _apply_day_arg()
 
         self._fallback.hide()
         self._content.show()
@@ -5189,7 +5206,7 @@ class _GithubPeriodLoadWorker(QThread):
 
 
 class _GithubProjectBranchWorker(QThread):
-    """Re-count a single repo after the user flips main/dev."""
+    """Re-count a single repo after the user flips main/dev/staging."""
 
     finished_ok = pyqtSignal(object)
     finished_err = pyqtSignal(str)
@@ -5819,7 +5836,7 @@ class SpendPopup(QFrame):
         """Refresh only the flipped repo; keep sibling project cards visible."""
         full = (full_name or "").strip()
         pref = (preference or "").strip().lower()
-        if not full or pref not in (BRANCH_PREF_MAIN, BRANCH_PREF_DEV):
+        if not full or pref not in BRANCH_PREFS:
             return
         short = full.split("/")[-1] if "/" in full else full
         self.set_status(f"Fetching {short} from {pref}…")
