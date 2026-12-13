@@ -65,6 +65,7 @@ from .config import (
     POLL_INTERVAL_MINUTES,
     POPUP_OPEN_ANIMATION_LABELS,
     POPUP_OPEN_ANIMATIONS,
+    TRAY_METRICS,
     USAGE_URL,
     AppConfig,
     BetweenScrapesMode,
@@ -219,14 +220,12 @@ def tray_tooltip(snap: UsageSnapshot) -> tuple[str, str]:
 
 
 def _usage_phrase(snap: UsageSnapshot) -> str:
-    c, o, g = snap.cursor_models_pct, snap.other_models_pct, snap.grok_bot_pct
+    c, o = snap.cursor_models_pct, snap.other_models_pct
     parts: list[str] = []
     if c is not None:
-        parts.append(f"AUTO {c}%")
+        parts.append(f"Grok {c}%")
     if o is not None:
         parts.append(f"API {o}%")
-    if g is not None:
-        parts.append(f"Grok {g}%/wk")
     return " · ".join(parts)
 
 
@@ -242,11 +241,9 @@ def _tray_pct_ink(pct: int | None, *, warn_at_70: bool = False) -> QColor:
 
 
 def tray_metric_percent(snap: UsageSnapshot, metric: TrayMetric) -> int | None:
-    """Percent shown in the tray glyph for the selected Included-in-Pro metric."""
+    """Percent shown in the tray glyph for the selected monthly usage metric."""
     if metric == "api":
         return snap.other_models_pct
-    if metric == "grok":
-        return snap.grok_bot_pct
     return snap.cursor_models_pct
 
 
@@ -1209,7 +1206,7 @@ class TrayApp(QWidget):
         self._reset_auto_action = QAction("Auto-discover", self)
         self._reset_auto_action.setCheckable(True)
         self._reset_auto_action.setToolTip(
-            "Record the billing reset when AUTO usage first returns to 0%."
+            "Record the billing reset when Grok Models usage first returns to 0%."
         )
         self._reset_auto_action.toggled.connect(self._on_reset_auto_discover_toggled)
         resets_menu.add_action(self._reset_auto_action, dismiss=False)
@@ -2499,7 +2496,7 @@ class TrayApp(QWidget):
         return QPoint(x, y)
 
     def _on_tray_metric_changed(self, metric: str) -> None:
-        if metric not in ("auto", "api", "grok"):
+        if metric not in TRAY_METRICS:
             return
         typed: TrayMetric = metric  # type: ignore[assignment]
         if self.config.tray_metric == typed:

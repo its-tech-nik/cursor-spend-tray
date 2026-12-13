@@ -406,7 +406,7 @@ class _RingGlyph(QWidget):
 
 
 class UsageRingSelector(QWidget):
-    """AUTO / API / GROK rings with a sliding selection window."""
+    """GROK / API rings with a sliding selection window."""
 
     selected_metric_changed = pyqtSignal(str)
 
@@ -418,11 +418,11 @@ class UsageRingSelector(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.cursor_ring = UsageRing(
-            "AUTO",
+            "GROK",
             "#8BA4C7",
             subtitle="month",
             tooltip=(
-                "Included-in-Pro AUTO usage for the current billing month.\n"
+                "Monthly included Grok Models usage (Composer, Cursor Grok).\n"
                 "Resets on your subscription renewal day."
             ),
         )
@@ -432,23 +432,13 @@ class UsageRingSelector(QWidget):
             subtitle="month",
             warn_at_70=True,
             tooltip=(
-                "Included-in-Pro API (other models) usage for the current\n"
-                "billing month. Resets on your subscription renewal day."
-            ),
-        )
-        self.grok_ring = UsageRing(
-            "GROK",
-            "#9BB8D4",
-            subtitle="weekly",
-            tooltip=(
-                "Grok Bot weekly allowance from the Cursor spending page.\n"
-                "Resets every week; pauses at the limit until then."
+                "Monthly included Other Models (third-party API) usage.\n"
+                "Resets on your subscription renewal day."
             ),
         )
         self._rings: dict[TrayMetric, UsageRing] = {
             "auto": self.cursor_ring,
             "api": self.other_ring,
-            "grok": self.grok_ring,
         }
         self._ordered = [self._rings[key] for key in TRAY_METRICS]
         self._selected_metric: TrayMetric = DEFAULT_TRAY_METRIC
@@ -479,7 +469,6 @@ class UsageRingSelector(QWidget):
 
         self.cursor_ring.set_selected(True)
         self.other_ring.set_selected(False)
-        self.grok_ring.set_selected(False)
         QTimer.singleShot(0, lambda: self._snap_thumb(animate=False))
 
     def selected_metric(self) -> TrayMetric:
@@ -2407,23 +2396,23 @@ class ComposerHistoryPreview(QFrame):
             ),
         )
         self._chip_auto = SeriesToggleChip(
-            "AUTO %",
+            "Grok %",
             fg="#6FA8DC",
             bg="#1A2030",
             border="#2F3B52",
             tooltip=(
-                "Included-in-Pro AUTO usage %\n"
-                "from the Cursor spending page\n"
+                "Monthly Grok Models usage %\n"
+                "from the Cursor /v2 overview\n"
                 "for this billing period."
             ),
         )
         self._chip_auto_new = SeriesToggleChip(
-            "AUTO · new",
+            "Grok · new",
             fg="#8EC0E8",
             bg="#1A2030",
             border="#3A4F6A",
             tooltip=(
-                "AUTO % under the current\n"
+                "Grok Models % under the current\n"
                 "subscription renewal day\n"
                 "(after the plan change)."
             ),
@@ -2434,8 +2423,8 @@ class ComposerHistoryPreview(QFrame):
             bg="#1E1E1E",
             border="#3A3A3A",
             tooltip=(
-                "Included-in-Pro API usage %\n"
-                "from the Cursor spending page\n"
+                "Monthly Other Models (API) usage %\n"
+                "from the Cursor /v2 overview\n"
                 "for this billing period."
             ),
         )
@@ -2451,26 +2440,26 @@ class ComposerHistoryPreview(QFrame):
             ),
         )
         self._chip_grok = SeriesToggleChip(
-            "Grok %",
+            "Grok wk %",
             fg="#C9A8D4",
             bg="#241A28",
             border="#46304A",
             tooltip=(
-                "Average of Grok Bot weekly peak %\n"
-                "in this billing period.\n"
+                "Legacy Grok Bot weekly peak %\n"
+                "(averaged in this billing period).\n"
                 "\n"
                 "Weeks that cross a renewal boundary\n"
                 "are prorated by overlapping days."
             ),
         )
         self._chip_grok_new = SeriesToggleChip(
-            "Grok · new",
+            "Grok wk · new",
             fg="#D4B8E0",
             bg="#241A28",
             border="#5A4060",
             tooltip=(
-                "Grok % under the current\n"
-                "subscription renewal day\n"
+                "Legacy weekly Grok Bot % under the\n"
+                "current subscription renewal day\n"
                 "(after the plan change)."
             ),
         )
@@ -3059,10 +3048,10 @@ class ComposerHistoryPreview(QFrame):
             series.append(ChartSeries("Tokens", "#E0C090", tokens_current, area=True))
         if dual:
             if has_auto_legacy:
-                series.append(ChartSeries("AUTO %", "#6FA8DC", auto_legacy, unit="%"))
+                series.append(ChartSeries("Grok %", "#6FA8DC", auto_legacy, unit="%"))
             if has_auto_current:
                 series.append(
-                    ChartSeries("AUTO · new", "#8EC0E8", auto_current, unit="%")
+                    ChartSeries("Grok · new", "#8EC0E8", auto_current, unit="%")
                 )
             if has_api_legacy:
                 series.append(ChartSeries("API %", "#B0B0B0", api_legacy, unit="%"))
@@ -3071,21 +3060,23 @@ class ComposerHistoryPreview(QFrame):
                     ChartSeries("API · new", "#D0D0D0", api_current, unit="%")
                 )
             if has_grok_legacy:
-                series.append(ChartSeries("Grok %", "#C9A8D4", grok_legacy, unit="%"))
+                series.append(
+                    ChartSeries("Grok wk %", "#C9A8D4", grok_legacy, unit="%")
+                )
             if has_grok_current:
                 series.append(
-                    ChartSeries("Grok · new", "#D4B8E0", grok_current, unit="%")
+                    ChartSeries("Grok wk · new", "#D4B8E0", grok_current, unit="%")
                 )
         else:
             auto = auto_legacy if has_auto_legacy else auto_current
             api = api_legacy if has_api_legacy else api_current
             grok = grok_legacy if has_grok_legacy else grok_current
             if any(v is not None for v in auto):
-                series.append(ChartSeries("AUTO %", "#6FA8DC", auto, unit="%"))
+                series.append(ChartSeries("Grok %", "#6FA8DC", auto, unit="%"))
             if any(v is not None for v in api):
                 series.append(ChartSeries("API %", "#B0B0B0", api, unit="%"))
             if any(v is not None for v in grok):
-                series.append(ChartSeries("Grok %", "#C9A8D4", grok, unit="%"))
+                series.append(ChartSeries("Grok wk %", "#C9A8D4", grok, unit="%"))
 
         plan_change_index = next(
             (
@@ -3296,12 +3287,12 @@ class ComposerHistoryPreview(QFrame):
             _set_chip(
                 self._chip_auto,
                 visible=auto_l is not None,
-                text=f"{auto_l:.0f}% AUTO" if auto_l is not None else "",
+                text=f"{auto_l:.0f}% Grok" if auto_l is not None else "",
             )
             _set_chip(
                 self._chip_auto_new,
                 visible=auto_c is not None,
-                text=f"{auto_c:.0f}% AUTO" if auto_c is not None else "",
+                text=f"{auto_c:.0f}% Grok" if auto_c is not None else "",
             )
             _set_chip(
                 self._chip_api,
@@ -3316,12 +3307,12 @@ class ComposerHistoryPreview(QFrame):
             _set_chip(
                 self._chip_grok,
                 visible=grok_l is not None,
-                text=f"{grok_l:.0f}% Grok" if grok_l is not None else "",
+                text=f"{grok_l:.0f}% Grok wk" if grok_l is not None else "",
             )
             _set_chip(
                 self._chip_grok_new,
                 visible=grok_c is not None,
-                text=f"{grok_c:.0f}% Grok" if grok_c is not None else "",
+                text=f"{grok_c:.0f}% Grok wk" if grok_c is not None else "",
             )
         else:
             tokens = tok_c if tok_c is not None else tok_l
@@ -3340,7 +3331,7 @@ class ComposerHistoryPreview(QFrame):
             _set_chip(
                 self._chip_auto,
                 visible=auto is not None,
-                text=f"{auto:.0f}% AUTO" if auto is not None else "",
+                text=f"{auto:.0f}% Grok" if auto is not None else "",
             )
             _set_chip(
                 self._chip_api,
@@ -3350,7 +3341,7 @@ class ComposerHistoryPreview(QFrame):
             _set_chip(
                 self._chip_grok,
                 visible=grok is not None,
-                text=f"{grok:.0f}% Grok" if grok is not None else "",
+                text=f"{grok:.0f}% Grok wk" if grok is not None else "",
             )
 
         self._sync_chips_scroll_width()
@@ -5347,7 +5338,7 @@ class SpendPopup(QFrame):
             """
         )
 
-        self._heading = QLabel("Included in Pro")
+        self._heading = QLabel("Monthly included usage")
         heading_font = QFont()
         heading_font.setPointSize(12)
         heading_font.setWeight(QFont.Weight.DemiBold)
@@ -5375,7 +5366,6 @@ class SpendPopup(QFrame):
         self.ring_selector = UsageRingSelector()
         self.cursor_ring = self.ring_selector.cursor_ring
         self.other_ring = self.ring_selector.other_ring
-        self.grok_ring = self.ring_selector.grok_ring
         self.ring_selector.selected_metric_changed.connect(
             self.tray_metric_changed.emit
         )
@@ -6485,20 +6475,6 @@ class SpendPopup(QFrame):
     ) -> None:
         self.cursor_ring.set_percent(snap.cursor_models_pct)
         self.other_ring.set_percent(snap.other_models_pct)
-        self.grok_ring.set_percent(snap.grok_bot_pct)
-        self.grok_ring.set_subtitle("weekly")
-        grok_hint = (snap.grok_bot_reset_hint or "").strip()
-        if grok_hint:
-            self.grok_ring.set_tooltip(
-                "Grok Bot weekly allowance (renews weekly).\n"
-                f"Resets {grok_hint}.\n"
-                "Pauses at the limit until the weekly reset."
-            )
-        else:
-            self.grok_ring.set_tooltip(
-                "Grok Bot weekly allowance (renews weekly).\n"
-                "Pauses at the limit until the weekly reset."
-            )
         reset_at = snap.effective_usage_reset_at()
         if reset_at is not None:
             self._reset_label.setText(f"- {format_usage_reset_label(reset_at)}")

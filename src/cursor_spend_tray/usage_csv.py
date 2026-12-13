@@ -1059,11 +1059,11 @@ def build_usage_preview(
     latest = periods[-1]
     insight_parts = [f"{latest.total_tokens:,} tokens"]
     if latest.cursor_models_pct is not None:
-        insight_parts.append(f"AUTO {latest.cursor_models_pct}%")
+        insight_parts.append(f"Grok {latest.cursor_models_pct}%")
     if latest.other_models_pct is not None:
         insight_parts.append(f"API {latest.other_models_pct}%")
     if latest.grok_bot_pct is not None:
-        insight_parts.append(f"Grok {latest.grok_bot_pct}%")
+        insight_parts.append(f"Grok wk {latest.grok_bot_pct}%")
     insight = f"{latest.label}: " + " · ".join(insight_parts)
 
     return UsageCsvPreview(

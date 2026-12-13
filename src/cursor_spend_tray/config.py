@@ -24,8 +24,9 @@ from .browser import (
 )
 
 BetweenScrapesMode = Literal["keep_open", "quit"]
-TrayMetric = Literal["auto", "api", "grok"]
-TRAY_METRICS: tuple[TrayMetric, ...] = ("auto", "api", "grok")
+# "auto" is the first-party monthly pool (Grok Models; formerly Cursor Models / AUTO).
+TrayMetric = Literal["auto", "api"]
+TRAY_METRICS: tuple[TrayMetric, ...] = ("auto", "api")
 DEFAULT_TRAY_METRIC: TrayMetric = "auto"
 PopupOpenAnimation = Literal["none", "fade_scale", "slide_fade"]
 POPUP_OPEN_ANIMATIONS: tuple[PopupOpenAnimation, ...] = (
@@ -42,10 +43,11 @@ POPUP_OPEN_ANIMATION_LABELS: dict[PopupOpenAnimation, str] = {
 
 
 APP_NAME = "cursor-spend-tray"
-SPENDING_URL = "https://cursor.com/dashboard/spending"
-SETTINGS_URL = "https://cursor.com/dashboard/settings"
-USAGE_URL = "https://cursor.com/dashboard/usage"
-# Spending URL redirects to sign-in when the dedicated profile has no session.
+# Grok Dashboard overview hosts the monthly Grok Models / Other Models meters.
+SPENDING_URL = "https://cursor.com/v2"
+SETTINGS_URL = "https://cursor.com/v2/my-settings"
+USAGE_URL = "https://cursor.com/v2/usage"
+# Overview redirects to sign-in when the dedicated profile has no session.
 LOGIN_URL = SPENDING_URL
 # Context-menu choices (minutes). Default is 8; older installs may still have 10.
 POLL_INTERVAL_MINUTES: tuple[int, ...] = (1, 2, 4, 8, 16)
@@ -181,6 +183,14 @@ class AppConfig(BaseModel):
             return data
         if data.get("popup_open_animation") == "spring":
             data["popup_open_animation"] = "fade_scale"
+        # Weekly Grok Bot meter was removed from the dashboard; map old tray choice
+        # onto the monthly Grok Models pool (stored as "auto").
+        if data.get("tray_metric") == "grok":
+            data["tray_metric"] = "auto"
+        # Legacy spending tab → Grok Dashboard overview (/v2).
+        spending = data.get("spending_url")
+        if isinstance(spending, str) and "cursor.com/dashboard/spending" in spending:
+            data["spending_url"] = SPENDING_URL
         return data
 
     def bidi_http_base(self) -> str:
@@ -362,11 +372,13 @@ class RenewalBoundaryEntry(BaseModel):
 
 
 class UsageSnapshot(BaseModel):
+    # Monthly first-party pool: "Grok Models" on /v2 (was "Cursor Models" / AUTO).
     cursor_models_pct: int | None = None
+    # Monthly third-party pool: "Other Models".
     other_models_pct: int | None = None
-    # Grok Bot weekly allowance from the spending page (separate from monthly AUTO/API).
+    # Legacy weekly Grok Bot meter (no longer shown on /v2; kept for history).
     grok_bot_pct: int | None = None
-    # e.g. "Nov 1 (3 days left)" scraped under Weekly usage.
+    # e.g. "Nov 1 (3 days left)" from the old weekly Grok Bot section.
     grok_bot_reset_hint: str | None = None
     # From dashboard settings / sidebar (refreshed with each successful scrape).
     account_email: str | None = None

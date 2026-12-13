@@ -103,6 +103,13 @@ class CdpClient:
         if reuse:
             for target in targets:
                 target_url = (target.get("url") or "").rstrip("/")
+                # Prefer overview/billing meters; ignore /v2/usage, /v2/my-settings, …
+                lowered = target_url.lower().rstrip("/")
+                if (
+                    lowered.endswith("cursor.com/v2")
+                    or "cursor.com/v2/billing" in lowered
+                ):
+                    return await self._attach(target["targetId"])
                 if "cursor.com/dashboard/spending" in target_url:
                     return await self._attach(target["targetId"])
                 if "cursor.com" in target_url and "spending" in target_url:

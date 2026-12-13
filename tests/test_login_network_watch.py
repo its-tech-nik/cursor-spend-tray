@@ -25,6 +25,8 @@ def test_usage_api_alone_does_not_count_as_login() -> None:
 def test_dashboard_page_alone_does_not_count_as_login() -> None:
     url = "https://cursor.com/dashboard/spending"
     assert url_looks_like_dashboard_page(url)
+    assert url_looks_like_dashboard_page("https://cursor.com/v2")
+    assert url_looks_like_dashboard_page("https://cursor.com/v2/billing")
     assert not response_suggests_authenticated_session(url, 200, saw_auth=True)
 
 
@@ -111,11 +113,15 @@ def test_auth_rate_limit_detects_authenticator_429() -> None:
 
 def test_page_urls_look_signed_in_requires_dashboard() -> None:
     spending = "https://cursor.com/dashboard/spending"
+    v2 = "https://cursor.com/v2"
     auth = "https://authenticator.cursor.sh/?client_id=x"
     assert page_urls_look_signed_in([spending])
+    assert page_urls_look_signed_in([v2])
+    assert page_urls_look_signed_in(["https://cursor.com/v2/usage"])
     assert page_urls_look_signed_in(["https://www.cursor.com/dashboard/usage"])
     # OAuth often leaves an authenticator tab open next to the dashboard.
     assert page_urls_look_signed_in([spending, auth])
+    assert page_urls_look_signed_in([v2, auth])
     # Stale cookie + bounce to authenticator only: no dashboard target.
     assert not page_urls_look_signed_in([auth])
     assert not page_urls_look_signed_in([])

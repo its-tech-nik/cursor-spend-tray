@@ -44,9 +44,17 @@ EXTRACT_JS = r"""
     };
   }
   const bodyText = document.body.innerText || "";
-  const pickPct = (label) => {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // New /v2 wording: "70% of Grok Models" (pct before label).
+  const pickOfPct = (label) => {
+    const re = new RegExp("(\\d{1,3})%\\s*of\\s+" + esc(label), "i");
+    const m = bodyText.match(re);
+    return m ? Number(m[1]) : null;
+  };
+  // Legacy spending page: "Cursor Models … 65% used".
+  const pickUsedPct = (label) => {
     const re = new RegExp(
-      label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\\s\\S]{0,240}?(\\d{1,3})%\\s*used",
+      esc(label) + "[\\s\\S]{0,240}?(\\d{1,3})%\\s*used",
       "i"
     );
     const m = bodyText.match(re);
@@ -60,13 +68,12 @@ EXTRACT_JS = r"""
       if (t === p) return p;
     }
     for (const p of plans) {
-      const esc = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (new RegExp("^" + esc + "\\b", "i").test(t)) return p;
+      if (new RegExp("^" + esc(p) + "\\b", "i").test(t)) return p;
     }
     return null;
   };
 
-  // Prefer structured nodes when present
+  // Prefer structured nodes when present (legacy layout + compact /v2 cards).
   const fromDom = () => {
     const out = {
       cursorModelsPct: null,
@@ -76,12 +83,24 @@ EXTRACT_JS = r"""
     };
     const nodes = Array.from(document.querySelectorAll("body *"));
     for (const el of nodes) {
-      const t = (el.textContent || "").trim();
-      if (!t) continue;
-      if (/^Cursor Models\b/i.test(t) || t.includes("Includes Cursor Grok")) {
+      const t = (el.textContent || "").trim().replace(/\s+/g, " ");
+      if (!t || t.length > 220) continue;
+      // /v2: "70% of Grok Models" (and legacy "Cursor Models").
+      if (out.cursorModelsPct == null) {
+        const m = t.match(/(\d{1,3})%\s*of\s+(?:Grok|Cursor)\s+Models\b/i);
+        if (m) out.cursorModelsPct = Number(m[1]);
+      }
+      if (out.otherModelsPct == null) {
+        const m = t.match(/(\d{1,3})%\s*of\s+Other\s+Models\b/i);
+        if (m) out.otherModelsPct = Number(m[1]);
+      }
+      if (
+        out.cursorModelsPct == null
+        && (/^(?:Cursor|Grok)\s+Models\b/i.test(t) || t.includes("Includes Cursor Grok"))
+      ) {
         let scope = el.closest("section,div,article,li") || el.parentElement;
         for (let i = 0; i < 6 && scope; i++) {
-          const m = (scope.innerText || "").match(/(\d{1,3})%\s*used/i);
+          const m = (scope.innerText || "").match(/(\d{1,3})%\s*(?:used|of)/i);
           if (m) {
             out.cursorModelsPct = Number(m[1]);
             break;
@@ -89,10 +108,10 @@ EXTRACT_JS = r"""
           scope = scope.parentElement;
         }
       }
-      if (/^Other Models\b/i.test(t) && t.length < 80) {
+      if (out.otherModelsPct == null && /^Other Models\b/i.test(t) && t.length < 80) {
         let scope = el.closest("section,div,article,li") || el.parentElement;
         for (let i = 0; i < 6 && scope; i++) {
-          const m = (scope.innerText || "").match(/(\d{1,3})%\s*used/i);
+          const m = (scope.innerText || "").match(/(\d{1,3})%\s*(?:used|of)/i);
           if (m) {
             out.otherModelsPct = Number(m[1]);
             break;
@@ -100,8 +119,10 @@ EXTRACT_JS = r"""
           scope = scope.parentElement;
         }
       }
-      // Grok Bot weekly allowance (distinct from "Includes Cursor Grok" on AUTO).
-      if (/^Grok Bot\b/i.test(t) && t.length < 40) {
+      // Legacy weekly Grok Bot section (not the /v2 product card / promo mention).
+      if (/^Grok Bot\b/i.test(t) && t.length < 40 && /weekly|%\s*used|pauses/i.test(
+        (el.closest("section,div,article,li") || el.parentElement || el).innerText || ""
+      )) {
         let scope = el.closest("section,div,article,li") || el.parentElement;
         for (let i = 0; i < 8 && scope; i++) {
           const text = scope.innerText || "";
@@ -121,13 +142,19 @@ EXTRACT_JS = r"""
     return out;
   };
 
-  // Plan on spending: "CURRENT PLAN" block, else first leaf plan label.
+  // Plan: CURRENT PLAN block, overview card, else first leaf plan label.
   let subscription = null;
   const currentPlan = bodyText.match(
     /CURRENT\s+PLAN[\s\S]{0,80}?\b(Ultra|Pro\+|Business|Teams|Pro|Hobby|Free)\b/i
   );
   if (currentPlan) {
     subscription = matchPlan(currentPlan[1]) || currentPlan[1];
+  }
+  if (!subscription) {
+    const nearPrice = bodyText.match(
+      /\b(Ultra|Pro\+|Business|Teams|Pro|Hobby|Free)\b[\s\S]{0,40}?\$\d+/i
+    );
+    if (nearPrice) subscription = matchPlan(nearPrice[1]) || nearPrice[1];
   }
   if (!subscription) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
@@ -143,15 +170,33 @@ EXTRACT_JS = r"""
   }
 
   const dom = fromDom();
-  const cursorModelsPct = dom.cursorModelsPct ?? pickPct("Cursor Models");
-  const otherModelsPct = dom.otherModelsPct ?? pickPct("Other Models");
-  let grokBotPct = dom.grokBotPct ?? pickPct("Grok Bot");
+  const cursorModelsPct = (
+    dom.cursorModelsPct
+    ?? pickOfPct("Grok Models")
+    ?? pickOfPct("Cursor Models")
+    ?? pickUsedPct("Grok Models")
+    ?? pickUsedPct("Cursor Models")
+  );
+  const otherModelsPct = (
+    dom.otherModelsPct
+    ?? pickOfPct("Other Models")
+    ?? pickUsedPct("Other Models")
+  );
+  let grokBotPct = dom.grokBotPct ?? pickUsedPct("Grok Bot");
   let grokBotResetHint = dom.grokBotResetHint;
-  if (!grokBotResetHint) {
+  // Only accept a reset hint when a weekly "% used" Grok Bot meter exists.
+  if (grokBotPct != null && !grokBotResetHint) {
     const r = bodyText.match(/Grok Bot[\s\S]{0,500}?Resets\s+([^\n]+)/i);
     if (r) grokBotResetHint = r[1].trim();
   }
-  const hasDashboard = /Included in Pro/i.test(bodyText);
+  if (grokBotPct == null) grokBotResetHint = null;
+  let hasDashboard = (
+    /Monthly included usage/i.test(bodyText)
+    || /Included in Pro/i.test(bodyText)
+    || /\d{1,3}%\s*of\s+(?:Grok|Cursor|Other)\s+Models/i.test(bodyText)
+    || cursorModelsPct != null
+    || otherModelsPct != null
+  );
   const loggedOut = (
     /authenticator\.cursor\.sh/i.test(pageUrl)
     || /authenticator\.cursor\.sh/i.test(bodyText)
@@ -192,7 +237,18 @@ ACCOUNT_EXTRACT_JS = r"""
       pageReady: false,
     };
   }
-  const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+  const emailExactRe = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,24}$/i;
+  const emailSearchRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,24}(?![A-Za-z0-9])/gi;
+  const firstEmail = (text) => {
+    const matches = String(text || "").match(emailSearchRe) || [];
+    for (const m of matches) {
+      if (!emailExactRe.test(m)) continue;
+      // Reject concatenations like "Emailm.nik…@…" from label+value innerText.
+      if (/^email/i.test(m)) continue;
+      return m;
+    }
+    return null;
+  };
   const matchPlan = (text) => {
     const t = (text || "").trim();
     if (!t || t.length > 64) return null;
@@ -207,17 +263,31 @@ ACCOUNT_EXTRACT_JS = r"""
   };
 
   let email = null;
-  const label = Array.from(document.querySelectorAll(".dashboard-cell-label")).find(
-    (el) => (el.textContent || "").trim() === "Email"
-  );
-  if (label) {
-    const cell = label.closest(".dashboard-cell");
-    const m = ((cell && cell.innerText) || "").match(emailRe);
-    if (m) email = m[0];
+  // Prefer a leaf whose entire text is the address (avoids label+value glue).
+  {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.children.length !== 0) continue;
+      const t = (n.textContent || "").trim();
+      if (emailExactRe.test(t)) {
+        email = t;
+        break;
+      }
+    }
+  }
+  // Legacy dashboard cells.
+  if (!email) {
+    const label = Array.from(document.querySelectorAll(".dashboard-cell-label")).find(
+      (el) => (el.textContent || "").trim() === "Email"
+    );
+    if (label) {
+      const cell = label.closest(".dashboard-cell");
+      email = firstEmail((cell && cell.innerText) || "");
+    }
   }
   if (!email) {
-    const m = (document.body.innerText || "").match(emailRe);
-    if (m) email = m[0];
+    email = firstEmail(document.body.innerText || "");
   }
 
   let subscription = null;
@@ -379,7 +449,19 @@ class SpendingScraper:
             subscription = data.get("subscription")
             avatar = data.get("avatarUrl")
             if isinstance(email, str) and email.strip():
-                fields["account_email"] = email.strip()
+                cleaned = email.strip()
+                local, sep, domain = cleaned.partition("@")
+                # Reject glued label+value scrapes (Emailm…@ / NameNik…@).
+                if (
+                    sep
+                    and local
+                    and domain
+                    and " " not in cleaned
+                    and "." in domain
+                    and cleaned.count("@") == 1
+                    and not local.lower().startswith(("email", "name", "photo"))
+                ):
+                    fields["account_email"] = cleaned
             if isinstance(subscription, str) and subscription.strip():
                 fields["subscription_level"] = subscription.strip()
             if isinstance(avatar, str) and avatar.startswith("http"):
@@ -443,13 +525,15 @@ class SpendingScraper:
                 reuse=self.config.dedicated_tab,
             )
             print(f"[scrape] tab handle={handle}", flush=True)
+            # Always navigate to the overview URL — reuse may have attached to a
+            # sibling /v2/* tab (settings/usage) that has no usage meters.
             try:
-                await client.reload(handle)
-                print("[scrape] reloaded spending tab", flush=True)
-            except (BidiError, CdpError) as reload_exc:
-                print(f"[scrape] reload failed ({reload_exc}); navigating", flush=True)
                 await self._navigate(client, handle, self.config.spending_url)
                 print("[scrape] navigated to spending url", flush=True)
+            except (BidiError, CdpError) as nav_exc:
+                print(f"[scrape] navigate failed ({nav_exc}); reloading", flush=True)
+                await client.reload(handle)
+                print("[scrape] reloaded spending tab", flush=True)
 
             data = await self._extract_with_retry(client, handle)
             if data.get("pageReady") is False:
@@ -520,17 +604,21 @@ class SpendingScraper:
 
             account = await self._fetch_account(client, handle, prev)
             spend_sub = data.get("subscription")
-            if (
-                not account.get("subscription_level")
-                and isinstance(spend_sub, str)
-                and spend_sub.strip()
-            ):
-                account["subscription_level"] = spend_sub.strip()
-                print(
-                    f"[scrape] subscription from spending page: "
-                    f"{account['subscription_level']!r}",
-                    flush=True,
-                )
+            if isinstance(spend_sub, str) and spend_sub.strip():
+                acct_sub = account.get("subscription_level")
+                # Prefer overview/billing plan card; settings can yield a shorter
+                # prefix (e.g. "Pro" when the plan is "Pro+").
+                if (
+                    not acct_sub
+                    or acct_sub == spend_sub.strip()
+                    or spend_sub.strip().startswith(str(acct_sub))
+                ):
+                    account["subscription_level"] = spend_sub.strip()
+                    print(
+                        f"[scrape] subscription from spending page: "
+                        f"{account['subscription_level']!r}",
+                        flush=True,
+                    )
             fetched_at = time.time()
             prev_effective = prev.effective_usage_reset_at()
             usage_reset_at_auto = resolve_usage_reset_at(
@@ -569,8 +657,9 @@ class SpendingScraper:
                 flush=True,
             )
 
-            # Grok is weekly — keep peak samples even when CSV sync fails.
-            record_grok_sample(grok_pct, reset_hint=grok_reset_hint)
+            # Legacy weekly Grok Bot meter — keep peak samples when still present.
+            if grok_pct is not None:
+                record_grok_sample(grok_pct, reset_hint=grok_reset_hint)
 
             # Usage-events CSV (same signed-in session) → billing-period token totals.
             try:

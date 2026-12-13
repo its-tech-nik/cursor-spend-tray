@@ -294,6 +294,12 @@ class BidiClient:
         if reuse:
             for ctx in contexts:
                 ctx_url = (ctx.get("url") or "").rstrip("/")
+                lowered = ctx_url.lower().rstrip("/")
+                if (
+                    lowered.endswith("cursor.com/v2")
+                    or "cursor.com/v2/billing" in lowered
+                ):
+                    return ctx["context"]
                 if "cursor.com/dashboard/spending" in ctx_url:
                     return ctx["context"]
                 if "cursor.com" in ctx_url and "spending" in ctx_url:

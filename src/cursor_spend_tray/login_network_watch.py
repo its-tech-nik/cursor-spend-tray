@@ -43,6 +43,7 @@ WatchMode = Literal["login", "logout"]
 _USAGE_API_MARKERS: tuple[str, ...] = ("cursor.com/api/dashboard",)
 
 _DASHBOARD_PAGE_MARKERS: tuple[str, ...] = (
+    "cursor.com/v2",
     "cursor.com/dashboard/spending",
     "cursor.com/dashboard/usage",
     "cursor.com/dashboard/settings",
@@ -63,7 +64,7 @@ _CONNECT_RETRY_SLEEP = 1.0
 # How often to re-check for WorkosCursorSessionToken while awaiting sign-in.
 _SESSION_COOKIE_POLL_SECONDS = 1.0
 # Consecutive successful polls before treating login as finished. Survives the
-# brief spending-URL flash when LOGIN_URL (= /dashboard/spending) redirects to
+# brief overview-URL flash when LOGIN_URL (= /v2) redirects to
 # authenticator with a stale session cookie still in the profile.
 _LOGIN_SUCCESS_STREAK = 2
 
