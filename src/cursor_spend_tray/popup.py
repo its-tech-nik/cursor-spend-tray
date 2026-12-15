@@ -2462,7 +2462,7 @@ class ComposerHistoryPreview(QFrame):
             bg="#1A2420",
             border="#2F4638",
             tooltip=(
-                "Authored GitHub commits on this\ncalendar day (tracked branches)."
+                "Authored GitHub commits across this\nbilling cycle (tracked branches)."
             ),
         )
         self._chip_tokens_new.hide()
@@ -3106,17 +3106,8 @@ class ComposerHistoryPreview(QFrame):
         self._chip_cumulative.show()
         self._chip_commits.setVisible(bool(self._commits))
 
-        caption_bits = [
-            daily.label,
-            f"{len(daily.days)} days",
-        ]
-        if daily.total_tokens:
-            caption_bits.append(f"{daily.total_tokens:,} tokens")
-        if self._commits:
-            commit_total = int(sum(v for v in self._commits if v is not None))
-            if commit_total:
-                caption_bits.append(f"{commit_total} commits")
-        footer = " · ".join(caption_bits)
+        # Month footer: period range + cycle length only (tokens/commits live in chips).
+        footer = f"{daily.label} · {len(daily.days)} days"
         self._sync_month_nav()
 
         series = [
@@ -3231,12 +3222,12 @@ class ComposerHistoryPreview(QFrame):
             if cum is None
             else _format_token_chip(int(cum)).replace(" tokens", " total")
         )
-        commits = _pick(self._commits)
-        if commits is None:
-            self._chip_commits.setText("— commits")
-        else:
-            n = int(commits)
+        # Always the billing-cycle total — not the focused/last calendar day.
+        if self._commits:
+            n = int(sum(v for v in self._commits if v is not None))
             self._chip_commits.setText(f"{n} commit" if n == 1 else f"{n} commits")
+        else:
+            self._chip_commits.setText("— commits")
         self._sync_chips_scroll_width()
 
     def _on_series_chip_toggled(self, series_name: str) -> None:
