@@ -74,6 +74,7 @@ from .config import (
     save_popup_panel_order,
 )
 from .billing import period_label as billing_period_label
+from .billing import period_range_label as billing_period_range_label
 from .billing import short_period_label as billing_short_period_label
 from .github_stats import (
     BRANCH_PREF_DEV,
@@ -1179,27 +1180,18 @@ class MultiSeriesHistoryChart(QWidget):
         if idx < len(self._weights):
             header += f" · {self._weights[idx]}"
         if self._plan_change_index is not None and idx == self._plan_change_index:
-            header += " · plan change"
+            header += " · new plan"
         lines: list[tuple[str, QColor]] = [(header, QColor("#D5DEEA"))]
-        value_lines: list[tuple[str, QColor]] = []
         for series in self._visible_series():
             raw = series.values[idx] if idx < len(series.values) else None
             if raw is None:
                 continue
-            value_lines.append(
+            lines.append(
                 (
                     f"{series.name}: {_format_chart_value(raw, series.unit)}",
                     QColor(series.color),
                 )
             )
-        # Only annotate the change slot when both eras actually contribute values.
-        if (
-            self._plan_change_index is not None
-            and idx == self._plan_change_index
-            and len(value_lines) >= 2
-        ):
-            lines.append(("prior plan ends · new plan starts", QColor("#8B8496")))
-        lines.extend(value_lines)
         self._hover_lines = lines
         self._hover_anchor_x = float(x)
         self.update()
@@ -1249,10 +1241,12 @@ class MultiSeriesHistoryChart(QWidget):
             lo = 0.0
             hi = max(100.0, max(numeric))
         else:
-            lo = min(numeric)
+            # Count series (tokens, commits, …) always start at zero so quiet
+            # periods stay visibly above the floor relative to the peak.
+            lo = 0.0
             hi = max(numeric)
             if hi <= lo:
-                hi = lo + 1.0
+                hi = 1.0
             span = hi - lo
             # Peak headroom in value space; floor clearance is pixel-based via _draw_rect.
             headroom = 0.22 if series.point_labels else 0.14
@@ -1265,7 +1259,7 @@ class MultiSeriesHistoryChart(QWidget):
                 out.append(None)
                 continue
             x = draw.left() if n == 1 else draw.left() + (draw.width() * i / (n - 1))
-            # Min maps to draw.bottom() (= plot.bottom - _FLOOR_CLEARANCE).
+            # Zero maps to draw.bottom() (= plot.bottom - _FLOOR_CLEARANCE).
             y = draw.bottom() - ((value - lo) / (hi - lo)) * draw.height()
             out.append(QPointF(x, y))
         return out
@@ -1377,13 +1371,19 @@ class MultiSeriesHistoryChart(QWidget):
         self._position_footer_nav()
 
     def _paint_plan_change_marker(self, painter: QPainter) -> None:
-        """Dotted rule spanning prior-end / new-start points, with red/green washes."""
+        """Dotted rule between the truncated prior cycle and the new-plan cycle."""
         idx = self._plan_change_index
         n = len(self._labels)
         if idx is None or n < 2 or not (0 <= idx < n):
             return
         draw = self._draw_rect()
-        x = self._plot.left() + (self._plot.width() * idx / (n - 1))
+        # Sit between the last prior slot and the first new-plan slot when possible.
+        if idx > 0:
+            x_prev = self._plot.left() + (self._plot.width() * (idx - 1) / (n - 1))
+            x_cur = self._plot.left() + (self._plot.width() * idx / (n - 1))
+            x = (x_prev + x_cur) / 2.0
+        else:
+            x = self._plot.left() + (self._plot.width() * idx / (n - 1))
         # Soft horizontal washes across ~one period width on each side.
         period_w = self._plot.width() / (n - 1)
         wash_w = max(18.0, min(period_w * 0.85, self._plot.width() * 0.18))
@@ -1392,11 +1392,12 @@ class MultiSeriesHistoryChart(QWidget):
         ys: list[float] = []
         for series in self._visible_series():
             points = self._normalized_points(series)
-            if idx >= len(points):
-                continue
-            pt = points[idx]
-            if pt is not None:
-                ys.append(pt.y())
+            for probe in (idx - 1, idx):
+                if not (0 <= probe < len(points)):
+                    continue
+                pt = points[probe]
+                if pt is not None:
+                    ys.append(pt.y())
         if len(ys) >= 2:
             band_top = min(ys)
             band_bottom = max(ys)
@@ -1945,9 +1946,10 @@ def _merge_composer_usage_series(
 ]:
     """Align billing-period labels with dual-era tokens + AUTO/API/Grok %.
 
-    When a legacy period ends on the same day the current era begins (plan
-    change), both are collapsed onto one x-slot so the new-plan points sit in
-    the same horizontal space as free-floating, differently colored dots.
+    Each period keeps its own x-slot — including a truncated prior-plan cycle
+    that ends on the same calendar day the new plan begins. Values are stored
+    in legacy vs current columns so the year chart can mark the boundary, but
+    slots never stack both eras on one index.
     """
     empty = (
         [],
@@ -1977,81 +1979,38 @@ def _merge_composer_usage_series(
         cp = getattr(u, "cursor_models_pct", None)
         op = getattr(u, "other_models_pct", None)
         gp = getattr(u, "grok_bot_pct", None)
+        era = getattr(u, "era", "current") or "current"
         rows.append(
             {
                 "label": str(getattr(u, "label", None) or u.period_start),
                 "period_start": u.period_start,
                 "period_end": str(getattr(u, "period_end", "") or ""),
-                "era": getattr(u, "era", "current") or "current",
                 "renewal_day": int(getattr(u, "renewal_day", 0) or 0),
                 "renewal_time": _parse_bucket_renewal_time(
                     str(getattr(u, "renewal_time", "") or "")
                 ),
-                "tokens": value,
-                "auto": float(cp) if cp is not None else None,
-                "api": float(op) if op is not None else None,
-                "grok": float(gp) if gp is not None else None,
+                "tokens_legacy": value if era == "legacy" else None,
+                "tokens_current": value if era != "legacy" else None,
+                "auto_legacy": (float(cp) if cp is not None else None)
+                if era == "legacy"
+                else None,
+                "auto_current": (float(cp) if cp is not None else None)
+                if era != "legacy"
+                else None,
+                "api_legacy": (float(op) if op is not None else None)
+                if era == "legacy"
+                else None,
+                "api_current": (float(op) if op is not None else None)
+                if era != "legacy"
+                else None,
+                "grok_legacy": (float(gp) if gp is not None else None)
+                if era == "legacy"
+                else None,
+                "grok_current": (float(gp) if gp is not None else None)
+                if era != "legacy"
+                else None,
             }
         )
-
-    # Collapse plan-change pair onto one x index (legacy end == current start).
-    collapsed: list[dict[str, object]] = []
-    i = 0
-    while i < len(rows):
-        cur = rows[i]
-        nxt = rows[i + 1] if i + 1 < len(rows) else None
-        if (
-            nxt is not None
-            and cur["era"] == "legacy"
-            and nxt["era"] == "current"
-            and cur["period_end"]
-            and cur["period_end"] == nxt["period_start"]
-        ):
-            change = str(nxt["period_start"])
-            try:
-                d = date.fromisoformat(change)
-                change_label = f"{d.strftime('%b')} {d.day}, {d.year}"
-            except ValueError:
-                change_label = change
-            collapsed.append(
-                {
-                    "label": change_label,
-                    # Month drill-down uses the active (new) plan period.
-                    "period_start": nxt["period_start"],
-                    "period_end": nxt["period_end"],
-                    "renewal_day": nxt["renewal_day"],
-                    "renewal_time": nxt["renewal_time"],
-                    "tokens_legacy": cur["tokens"],
-                    "tokens_current": nxt["tokens"],
-                    "auto_legacy": cur["auto"],
-                    "auto_current": nxt["auto"],
-                    "api_legacy": cur["api"],
-                    "api_current": nxt["api"],
-                    "grok_legacy": cur["grok"],
-                    "grok_current": nxt["grok"],
-                }
-            )
-            i += 2
-            continue
-        era = cur["era"]
-        collapsed.append(
-            {
-                "label": cur["label"],
-                "period_start": cur["period_start"],
-                "period_end": cur["period_end"],
-                "renewal_day": cur["renewal_day"],
-                "renewal_time": cur["renewal_time"],
-                "tokens_legacy": cur["tokens"] if era == "legacy" else None,
-                "tokens_current": cur["tokens"] if era != "legacy" else None,
-                "auto_legacy": cur["auto"] if era == "legacy" else None,
-                "auto_current": cur["auto"] if era != "legacy" else None,
-                "api_legacy": cur["api"] if era == "legacy" else None,
-                "api_current": cur["api"] if era != "legacy" else None,
-                "grok_legacy": cur["grok"] if era == "legacy" else None,
-                "grok_current": cur["grok"] if era != "legacy" else None,
-            }
-        )
-        i += 1
 
     labels: list[str] = []
     period_starts: list[str] = []
@@ -2067,7 +2026,7 @@ def _merge_composer_usage_series(
     renewal_times: list[time_of_day | None] = []
     period_ends: list[str] = []
 
-    for row in collapsed:
+    for row in rows:
         labels.append(str(row["label"]))
         period_starts.append(str(row["period_start"]))
         period_ends.append(str(row["period_end"] or ""))
@@ -2128,6 +2087,29 @@ def _merge_composer_usage_series(
         renewal_times,
         period_ends,
     )
+
+
+def _stitch_era_series(
+    legacy: list[float | None], current: list[float | None]
+) -> list[float | None]:
+    """One value per x-slot: prefer legacy, else current (slots never hold both)."""
+    return [
+        leg if leg is not None else cur
+        for leg, cur in zip(legacy, current, strict=True)
+    ]
+
+
+def _era_boundary_index(
+    tokens_legacy: list[float | None], tokens_current: list[float | None]
+) -> int | None:
+    """Index of the first current-era slot after a legacy slot (plan-change mark)."""
+    seen_legacy = False
+    for i, (leg, cur) in enumerate(zip(tokens_legacy, tokens_current, strict=True)):
+        if leg is not None:
+            seen_legacy = True
+        if seen_legacy and cur is not None and leg is None:
+            return i
+    return None
 
 
 class SegmentedToggle(QWidget):
@@ -2326,7 +2308,8 @@ class ComposerHistoryPreview(QFrame):
     """Usage trends — Year (billing periods) or Month (days in period)."""
 
     # period_start ISO, renewal_day, renewal_time (time | None)
-    focused_period_changed = pyqtSignal(str, int, object)
+    # period_start, renewal_day, renewal_time, period_end (ISO, may be "")
+    focused_period_changed = pyqtSignal(str, int, object, str)
     # ISO calendar day when a Month-view point is selected; None = whole period
     focused_day_changed = pyqtSignal(object)
 
@@ -2376,13 +2359,7 @@ class ComposerHistoryPreview(QFrame):
             fg="#E0C090",
             bg="#242016",
             border="#4A3C28",
-            tooltip=(
-                "Total tokens from Cursor\n"
-                "usage-events CSV this period.\n"
-                "\n"
-                "Prior subscription renewal day\n"
-                "when a plan change split the chart."
-            ),
+            tooltip=("Total tokens from Cursor\nusage-events CSV this period."),
         )
         self._chip_tokens_new = SeriesToggleChip(
             "Tokens · new",
@@ -2634,7 +2611,7 @@ class ComposerHistoryPreview(QFrame):
         # period_start → (day_labels, daily_commits) for Month-view overlay
         self._github_commits_by_period: dict[str, tuple[list[str], list[float]]] = {}
         self._selected_year_index: int | None = None
-        self._last_focused_period_key: tuple[str, int, str] | None = None
+        self._last_focused_period_key: tuple[str, int, str, str] | None = None
         self._last_focused_day: str | None = None
         self._month_day_count = 0
         self._emit_day_focus = True
@@ -2799,8 +2776,8 @@ class ComposerHistoryPreview(QFrame):
 
     def focused_period_meta(
         self,
-    ) -> tuple[str, int, time_of_day | None] | None:
-        """``(period_start, renewal_day, renewal_time)`` for the focused slot."""
+    ) -> tuple[str, int, time_of_day | None, str] | None:
+        """``(period_start, renewal_day, renewal_time, period_end)`` for focus."""
         if not self._period_starts:
             return None
         idx = self._year_period_index()
@@ -2808,7 +2785,7 @@ class ComposerHistoryPreview(QFrame):
             return None
         return self._period_focus_meta(idx)
 
-    def _period_focus_meta(self, idx: int) -> tuple[str, int, time_of_day | None]:
+    def _period_focus_meta(self, idx: int) -> tuple[str, int, time_of_day | None, str]:
         period_start = self._period_starts[idx]
         period_day = (
             self._period_renewal_days[idx]
@@ -2823,7 +2800,12 @@ class ComposerHistoryPreview(QFrame):
         )
         if period_time is None:
             period_time = self._renewal_time
-        return period_start, period_day, period_time
+        period_end = (
+            self._period_ends[idx]
+            if 0 <= idx < len(self._period_ends) and self._period_ends[idx]
+            else ""
+        )
+        return period_start, period_day, period_time, period_end
 
     def _notify_focused_period(self) -> None:
         if not self._period_starts:
@@ -2831,15 +2813,17 @@ class ComposerHistoryPreview(QFrame):
         idx = self._year_period_index()
         if not (0 <= idx < len(self._period_starts)):
             return
-        period_start, period_day, period_time = self._period_focus_meta(idx)
+        period_start, period_day, period_time, period_end = self._period_focus_meta(idx)
         tod = period_time or time_of_day(0, 0)
-        key = (period_start, period_day, tod.strftime("%H:%M:%S"))
+        key = (period_start, period_day, tod.strftime("%H:%M:%S"), period_end)
         period_changed = key != self._last_focused_period_key
         if period_changed:
             self._last_focused_period_key = key
             # New billing month → drop any day drill-down from the prior month.
             self._clear_focused_day()
-            self.focused_period_changed.emit(period_start, period_day, period_time)
+            self.focused_period_changed.emit(
+                period_start, period_day, period_time, period_end
+            )
 
     def _day_iso_for_index(self, index: int | None) -> str | None:
         if self._mode != "month" or index is None or not self._month_period_start:
@@ -3002,92 +2986,32 @@ class ComposerHistoryPreview(QFrame):
 
     def _render_year_view(self) -> None:
         labels = self._year_labels
+        tokens = _stitch_era_series(self._tokens_legacy, self._tokens_current)
+        auto = _stitch_era_series(self._auto_legacy, self._auto_current)
+        api = _stitch_era_series(self._api_legacy, self._api_current)
         tokens_legacy = self._tokens_legacy
         tokens_current = self._tokens_current
-        auto_legacy = self._auto_legacy
-        auto_current = self._auto_current
-        api_legacy = self._api_legacy
-        api_current = self._api_current
-        grok_legacy = self._grok_legacy
-        grok_current = self._grok_current
 
-        token_total = sum(
-            int(v)
-            for col in (tokens_legacy, tokens_current)
-            for v in col
-            if v is not None
-        )
+        token_total = sum(int(v) for v in tokens if v is not None)
         caption_bits = [f"Billing periods · {len(labels)}"]
         if token_total:
             caption_bits.append(f"{token_total:,} tokens")
         footer = " · ".join(caption_bits)
         self._chart.set_footer_nav_visible(False)
 
-        has_tok_legacy = any(v is not None for v in tokens_legacy)
-        has_tok_current = any(v is not None for v in tokens_current)
-        dual = has_tok_legacy and has_tok_current
-        has_auto_legacy = any(v is not None for v in auto_legacy)
-        has_auto_current = any(v is not None for v in auto_current)
-        has_api_legacy = any(v is not None for v in api_legacy)
-        has_api_current = any(v is not None for v in api_current)
-        has_grok_legacy = any(v is not None for v in grok_legacy)
-        has_grok_current = any(v is not None for v in grok_current)
         for chip in self._month_chips:
             chip.hide()
         # Chip visibility is period-focused in `_update_year_chip_values`.
 
-        series: list[ChartSeries] = []
-        if dual:
-            series.append(ChartSeries("Tokens", "#E0C090", tokens_legacy, area=True))
-            series.append(
-                ChartSeries("Tokens · new", "#7EB8A0", tokens_current, area=True)
-            )
-        elif has_tok_legacy:
-            series.append(ChartSeries("Tokens", "#E0C090", tokens_legacy, area=True))
-        else:
-            series.append(ChartSeries("Tokens", "#E0C090", tokens_current, area=True))
-        if dual:
-            if has_auto_legacy:
-                series.append(ChartSeries("Grok %", "#6FA8DC", auto_legacy, unit="%"))
-            if has_auto_current:
-                series.append(
-                    ChartSeries("Grok · new", "#8EC0E8", auto_current, unit="%")
-                )
-            if has_api_legacy:
-                series.append(ChartSeries("API %", "#B0B0B0", api_legacy, unit="%"))
-            if has_api_current:
-                series.append(
-                    ChartSeries("API · new", "#D0D0D0", api_current, unit="%")
-                )
-            if has_grok_legacy:
-                series.append(
-                    ChartSeries("Grok wk %", "#C9A8D4", grok_legacy, unit="%")
-                )
-            if has_grok_current:
-                series.append(
-                    ChartSeries("Grok wk · new", "#D4B8E0", grok_current, unit="%")
-                )
-        else:
-            auto = auto_legacy if has_auto_legacy else auto_current
-            api = api_legacy if has_api_legacy else api_current
-            grok = grok_legacy if has_grok_legacy else grok_current
-            if any(v is not None for v in auto):
-                series.append(ChartSeries("Grok %", "#6FA8DC", auto, unit="%"))
-            if any(v is not None for v in api):
-                series.append(ChartSeries("API %", "#B0B0B0", api, unit="%"))
-            if any(v is not None for v in grok):
-                series.append(ChartSeries("Grok wk %", "#C9A8D4", grok, unit="%"))
+        series: list[ChartSeries] = [
+            ChartSeries("Tokens", "#E0C090", tokens, area=True),
+        ]
+        if any(v is not None for v in auto):
+            series.append(ChartSeries("Grok %", "#6FA8DC", auto, unit="%"))
+        if any(v is not None for v in api):
+            series.append(ChartSeries("API %", "#B0B0B0", api, unit="%"))
 
-        plan_change_index = next(
-            (
-                i
-                for i, (legacy, current) in enumerate(
-                    zip(tokens_legacy, tokens_current, strict=True)
-                )
-                if legacy is not None and current is not None
-            ),
-            None,
-        )
+        plan_change_index = _era_boundary_index(tokens_legacy, tokens_current)
         self._chart.set_data(
             labels,
             series,
@@ -3250,18 +3174,10 @@ class ComposerHistoryPreview(QFrame):
                 return None
             return values[focus]
 
-        dual_history = any(v is not None for v in self._tokens_legacy) and any(
-            v is not None for v in self._tokens_current
-        )
-
-        tok_l = _at(self._tokens_legacy)
-        tok_c = _at(self._tokens_current)
-        auto_l = _at(self._auto_legacy)
-        auto_c = _at(self._auto_current)
-        api_l = _at(self._api_legacy)
-        api_c = _at(self._api_current)
-        grok_l = _at(self._grok_legacy)
-        grok_c = _at(self._grok_current)
+        # Eras never share an x-slot; stitch so chips stay the normal names.
+        tokens = _at(_stitch_era_series(self._tokens_legacy, self._tokens_current))
+        auto = _at(_stitch_era_series(self._auto_legacy, self._auto_current))
+        api = _at(_stitch_era_series(self._api_legacy, self._api_current))
 
         def _set_chip(
             chip: SeriesToggleChip,
@@ -3273,76 +3189,26 @@ class ComposerHistoryPreview(QFrame):
             if visible:
                 chip.setText(text)
 
-        if dual_history:
-            _set_chip(
-                self._chip_tokens,
-                visible=tok_l is not None,
-                text=_format_token_chip(int(tok_l)) if tok_l is not None else "",
-            )
-            _set_chip(
-                self._chip_tokens_new,
-                visible=tok_c is not None,
-                text=_format_token_chip(int(tok_c)) if tok_c is not None else "",
-            )
-            _set_chip(
-                self._chip_auto,
-                visible=auto_l is not None,
-                text=f"{auto_l:.0f}% Grok" if auto_l is not None else "",
-            )
-            _set_chip(
-                self._chip_auto_new,
-                visible=auto_c is not None,
-                text=f"{auto_c:.0f}% Grok" if auto_c is not None else "",
-            )
-            _set_chip(
-                self._chip_api,
-                visible=api_l is not None,
-                text=f"{api_l:.0f}% API" if api_l is not None else "",
-            )
-            _set_chip(
-                self._chip_api_new,
-                visible=api_c is not None,
-                text=f"{api_c:.0f}% API" if api_c is not None else "",
-            )
-            _set_chip(
-                self._chip_grok,
-                visible=grok_l is not None,
-                text=f"{grok_l:.0f}% Grok wk" if grok_l is not None else "",
-            )
-            _set_chip(
-                self._chip_grok_new,
-                visible=grok_c is not None,
-                text=f"{grok_c:.0f}% Grok wk" if grok_c is not None else "",
-            )
-        else:
-            tokens = tok_c if tok_c is not None else tok_l
-            auto = auto_c if auto_c is not None else auto_l
-            api = api_c if api_c is not None else api_l
-            grok = grok_c if grok_c is not None else grok_l
-            self._chip_tokens_new.hide()
-            self._chip_auto_new.hide()
-            self._chip_api_new.hide()
-            self._chip_grok_new.hide()
-            _set_chip(
-                self._chip_tokens,
-                visible=tokens is not None,
-                text=_format_token_chip(int(tokens)) if tokens is not None else "",
-            )
-            _set_chip(
-                self._chip_auto,
-                visible=auto is not None,
-                text=f"{auto:.0f}% Grok" if auto is not None else "",
-            )
-            _set_chip(
-                self._chip_api,
-                visible=api is not None,
-                text=f"{api:.0f}% API" if api is not None else "",
-            )
-            _set_chip(
-                self._chip_grok,
-                visible=grok is not None,
-                text=f"{grok:.0f}% Grok wk" if grok is not None else "",
-            )
+        self._chip_tokens_new.hide()
+        self._chip_auto_new.hide()
+        self._chip_api_new.hide()
+        self._chip_grok.hide()
+        self._chip_grok_new.hide()
+        _set_chip(
+            self._chip_tokens,
+            visible=tokens is not None,
+            text=_format_token_chip(int(tokens)) if tokens is not None else "",
+        )
+        _set_chip(
+            self._chip_auto,
+            visible=auto is not None,
+            text=f"{auto:.0f}% Grok" if auto is not None else "",
+        )
+        _set_chip(
+            self._chip_api,
+            visible=api is not None,
+            text=f"{api:.0f}% API" if api is not None else "",
+        )
 
         self._sync_chips_scroll_width()
         self._sync_series_chip_states()
@@ -4549,6 +4415,12 @@ class GithubSummaryPreview(QFrame):
         self._period_preview = None
         self._preview = None
         self._focused_day = None
+        # Clear prior-period totals so chips don't look like the new cycle's data.
+        self._chip_commits.setText("— commits")
+        self._chip_prs.setVisible(True)
+        self._chip_prs.setText("— PRs")
+        self._chip_added.setText("+—")
+        self._chip_removed.setText("−—")
         self._clear_cards()
         self._fallback.hide()
         self._content.show()
@@ -5174,6 +5046,7 @@ class _GithubPeriodLoadWorker(QThread):
         renewal_day: int,
         renewal_time: time_of_day | None,
         period_start: str,
+        period_end: str = "",
         use_cache: bool = True,
         parent: QObject | None = None,
     ) -> None:
@@ -5181,6 +5054,7 @@ class _GithubPeriodLoadWorker(QThread):
         self._renewal_day = renewal_day
         self._renewal_time = renewal_time
         self._period_start = period_start
+        self._period_end = period_end
         self._use_cache = use_cache
 
     def run(self) -> None:
@@ -5189,6 +5063,7 @@ class _GithubPeriodLoadWorker(QThread):
                 renewal_day=self._renewal_day,
                 renewal_time=self._renewal_time,
                 period_start=self._period_start,
+                period_end=self._period_end or None,
                 use_cache=self._use_cache,
             )
             self.finished_ok.emit(github)
@@ -5263,6 +5138,7 @@ class SpendPopup(QFrame):
         self._habits_renewal_time: time_of_day | None = None
         self._github_by_period: dict[str, GithubHabitsPreview] = {}
         self._focused_github_period = ""
+        self._focused_github_period_end = ""
         self._focused_github_day: str | None = None
         self._github_period_worker: _GithubPeriodLoadWorker | None = None
         self._github_period_gen = 0
@@ -5271,17 +5147,18 @@ class SpendPopup(QFrame):
         self._github_branch_pending: tuple[str, str] | None = None
         self._github_branch_loading: str = ""
         self._github_period_pending: (
-            tuple[str, int, time_of_day | None, bool] | None
+            tuple[str, int, time_of_day | None, str, bool] | None
         ) = None
         self._github_period_running: str | None = None
         # Debounce + once-per-period guards so graph clicking cannot spam ``gh``.
         self._github_fetch_debounce_ms = 450
         self._github_rate_limit_backoff_s = 10 * 60
+        # Keys are ``period_start|period_end`` so truncated windows refetch.
         self._github_fetch_started: set[str] = set()
         self._github_backoff_until: dict[str, float] = {}
-        self._github_sync_request: tuple[str, int, time_of_day | None, bool] | None = (
-            None
-        )
+        self._github_sync_request: (
+            tuple[str, int, time_of_day | None, str, bool] | None
+        ) = None
         self._github_sync_timer = QTimer(self)
         self._github_sync_timer.setSingleShot(True)
         self._github_sync_timer.timeout.connect(self._flush_github_period_sync)
@@ -5492,14 +5369,39 @@ class SpendPopup(QFrame):
         self._github_by_period[preview.period_start] = preview
         self.composer_history.apply_github_commits(preview)
 
-    def _github_preview_for(self, period_start: str) -> GithubHabitsPreview | None:
+    @staticmethod
+    def _github_fetch_key(period_start: str, period_end: str = "") -> str:
+        end = (period_end or "").strip()
+        return f"{period_start}|{end}" if end else period_start
+
+    @staticmethod
+    def _github_preview_matches_end(
+        preview: GithubHabitsPreview, period_end: str
+    ) -> bool:
+        want = (period_end or "").strip()
+        if not want:
+            return True
+        got = (preview.period_end or "").strip()
+        return not got or got == want
+
+    def _github_preview_for(
+        self, period_start: str, *, period_end: str = ""
+    ) -> GithubHabitsPreview | None:
         if not period_start:
             return None
         cached = self._github_by_period.get(period_start)
-        if cached is not None and cached.available:
+        if (
+            cached is not None
+            and cached.available
+            and self._github_preview_matches_end(cached, period_end)
+        ):
             return cached
         peeked = peek_cached_github_habits_preview(period_start=period_start)
-        if peeked is not None and peeked.available:
+        if (
+            peeked is not None
+            and peeked.available
+            and self._github_preview_matches_end(peeked, period_end)
+        ):
             self._github_by_period[period_start] = peeked
             self.composer_history.apply_github_commits(peeked)
             return peeked
@@ -5510,6 +5412,7 @@ class SpendPopup(QFrame):
         period_start: str,
         renewal_day: int,
         renewal_time: object,
+        period_end: str = "",
     ) -> None:
         """Keep GitHub projects/commits aligned with the chart's focused month."""
         typed_time = renewal_time if isinstance(renewal_time, time_of_day) else None
@@ -5519,6 +5422,7 @@ class SpendPopup(QFrame):
             period_start,
             renewal_day=renewal_day,
             renewal_time=typed_time,
+            period_end=period_end or "",
         )
 
     def _on_history_day_focused(self, day: object) -> None:
@@ -5542,12 +5446,12 @@ class SpendPopup(QFrame):
             or lower.strip().startswith("429")
         )
 
-    def _github_in_backoff(self, period_start: str) -> bool:
-        until = self._github_backoff_until.get(period_start)
+    def _github_in_backoff(self, fetch_key: str) -> bool:
+        until = self._github_backoff_until.get(fetch_key)
         if until is None:
             return False
         if monotonic() >= until:
-            self._github_backoff_until.pop(period_start, None)
+            self._github_backoff_until.pop(fetch_key, None)
             return False
         return True
 
@@ -5556,7 +5460,9 @@ class SpendPopup(QFrame):
         period = self._focused_github_period
         if not period:
             return
-        cached = self._github_preview_for(period)
+        cached = self._github_preview_for(
+            period, period_end=self._focused_github_period_end
+        )
         if cached is None:
             return
         day = self._focused_github_day
@@ -5572,17 +5478,25 @@ class SpendPopup(QFrame):
     def _request_github_day_stats_upgrade(self, period_start: str) -> None:
         """Fetch day breakdowns once for a period (debounced; never per-click)."""
         start = (period_start or "").strip()
+        end = self._focused_github_period_end
+        fetch_key = self._github_fetch_key(start, end)
         if (
             not start
-            or start in self._github_fetch_started
-            or self._github_in_backoff(start)
+            or fetch_key in self._github_fetch_started
+            or self._github_in_backoff(fetch_key)
         ):
             return
         meta = self.composer_history.focused_period_meta()
         if meta is None or meta[0] != start:
             return
-        _, renewal_day, renewal_time = meta
-        self._github_sync_request = (start, renewal_day, renewal_time, True)
+        _, renewal_day, renewal_time, period_end = meta
+        self._github_sync_request = (
+            start,
+            renewal_day,
+            renewal_time,
+            period_end,
+            True,
+        )
         self._github_sync_timer.start(self._github_fetch_debounce_ms)
 
     def _sync_github_for_period(
@@ -5591,22 +5505,26 @@ class SpendPopup(QFrame):
         *,
         renewal_day: int,
         renewal_time: time_of_day | None,
+        period_end: str = "",
         force: bool = False,
     ) -> None:
         """Paint from cache immediately; debounce any ``gh`` collect for misses."""
         start = (period_start or "").strip()
         if not start:
             return
+        end = (period_end or "").strip()
         self._focused_github_period = start
+        self._focused_github_period_end = end
+        fetch_key = self._github_fetch_key(start, end)
 
-        cached = self._github_preview_for(start)
+        cached = self._github_preview_for(start, period_end=end)
         if cached is not None and not force:
             self._paint_github_for_focus()
             return
 
-        if not force and start in self._github_fetch_started:
+        if not force and fetch_key in self._github_fetch_started:
             # Already fetched / in flight this session — do not re-hit gh on clicks.
-            if cached is None and self._github_in_backoff(start):
+            if cached is None and self._github_in_backoff(fetch_key):
                 self.github_summary.apply_preview(
                     GithubHabitsPreview.unavailable(
                         "GitHub rate limited — try again in a few minutes"
@@ -5615,7 +5533,7 @@ class SpendPopup(QFrame):
                 self.adjustSize()
             return
 
-        if not force and self._github_in_backoff(start):
+        if not force and self._github_in_backoff(fetch_key):
             self.github_summary.apply_preview(
                 GithubHabitsPreview.unavailable(
                     "GitHub rate limited — try again in a few minutes"
@@ -5626,11 +5544,15 @@ class SpendPopup(QFrame):
 
         if cached is None:
             try:
-                label = billing_period_label(
-                    date.fromisoformat(start),
-                    renewal_day=renewal_day,
-                    renewal_time=renewal_time,
-                )
+                start_d = date.fromisoformat(start)
+                if end:
+                    label = billing_period_range_label(start_d, date.fromisoformat(end))
+                else:
+                    label = billing_period_label(
+                        start_d,
+                        renewal_day=renewal_day,
+                        renewal_time=renewal_time,
+                    )
             except ValueError:
                 label = start
             collect_label = label
@@ -5644,7 +5566,7 @@ class SpendPopup(QFrame):
             self.adjustSize()
 
         # Debounce: rapid graph clicks only keep the latest period request.
-        self._github_sync_request = (start, renewal_day, renewal_time, force)
+        self._github_sync_request = (start, renewal_day, renewal_time, end, force)
         self._github_sync_timer.start(self._github_fetch_debounce_ms)
 
     def _flush_github_period_sync(self) -> None:
@@ -5652,24 +5574,26 @@ class SpendPopup(QFrame):
         self._github_sync_request = None
         if req is None:
             return
-        period_start, renewal_day, renewal_time, force = req
+        period_start, renewal_day, renewal_time, period_end, force = req
         if period_start != self._focused_github_period:
             return
+        fetch_key = self._github_fetch_key(period_start, period_end)
         if not force:
-            cached = self._github_preview_for(period_start)
+            cached = self._github_preview_for(period_start, period_end=period_end)
             if cached is not None and (
                 self._focused_github_day is None or cached.has_day_stats()
             ):
                 self._paint_github_for_focus()
                 return
-            if period_start in self._github_fetch_started:
+            if fetch_key in self._github_fetch_started:
                 return
-            if self._github_in_backoff(period_start):
+            if self._github_in_backoff(fetch_key):
                 return
         self._start_github_period_worker(
             period_start=period_start,
             renewal_day=renewal_day,
             renewal_time=renewal_time,
+            period_end=period_end,
             use_cache=not force,
         )
 
@@ -5679,8 +5603,10 @@ class SpendPopup(QFrame):
         period_start: str,
         renewal_day: int,
         renewal_time: time_of_day | None,
+        period_end: str = "",
         use_cache: bool,
     ) -> None:
+        fetch_key = self._github_fetch_key(period_start, period_end)
         worker = self._github_period_worker
         if worker is not None and worker.isRunning():
             if period_start == self._github_period_running and use_cache:
@@ -5690,11 +5616,12 @@ class SpendPopup(QFrame):
                 period_start,
                 renewal_day,
                 renewal_time,
+                period_end,
                 not use_cache,
             )
             return
 
-        self._github_fetch_started.add(period_start)
+        self._github_fetch_started.add(fetch_key)
         self._github_period_gen += 1
         gen = self._github_period_gen
         self._github_period_running = period_start
@@ -5705,17 +5632,18 @@ class SpendPopup(QFrame):
             renewal_day=renewal_day,
             renewal_time=renewal_time,
             period_start=period_start,
+            period_end=period_end,
             use_cache=use_cache,
             parent=self,
         )
         worker.finished_ok.connect(
-            lambda github, g=gen, ps=period_start: self._on_github_period_loaded(
-                g, ps, github
+            lambda github, g=gen, ps=period_start, fk=fetch_key: (
+                self._on_github_period_loaded(g, ps, fk, github)
             )
         )
         worker.finished_err.connect(
-            lambda message, g=gen, ps=period_start: self._on_github_period_failed(
-                g, ps, message
+            lambda message, g=gen, ps=period_start, fk=fetch_key: (
+                self._on_github_period_failed(g, ps, fk, message)
             )
         )
         worker.finished.connect(
@@ -5734,16 +5662,18 @@ class SpendPopup(QFrame):
         pending = self._github_period_pending
         if pending is None:
             return
-        period_start, renewal_day, renewal_time, force = pending
+        period_start, renewal_day, renewal_time, period_end, force = pending
         self._github_period_pending = None
         # Only continue for the period the user still has focused.
         if period_start != self._focused_github_period:
             focused = self._focused_github_period
+            focused_end = self._focused_github_period_end
+            fetch_key = self._github_fetch_key(focused, focused_end)
             if (
                 focused
-                and self._github_preview_for(focused) is None
-                and focused not in self._github_fetch_started
-                and not self._github_in_backoff(focused)
+                and self._github_preview_for(focused, period_end=focused_end) is None
+                and fetch_key not in self._github_fetch_started
+                and not self._github_in_backoff(fetch_key)
             ):
                 meta = self.composer_history.focused_period_meta()
                 if meta is not None and meta[0] == focused:
@@ -5751,33 +5681,40 @@ class SpendPopup(QFrame):
                         period_start=focused,
                         renewal_day=meta[1],
                         renewal_time=meta[2],
+                        period_end=meta[3],
                         use_cache=True,
                     )
             return
-        if not force and self._github_preview_for(period_start) is not None:
+        if (
+            not force
+            and self._github_preview_for(period_start, period_end=period_end)
+            is not None
+        ):
             self._paint_github_for_focus()
             return
-        if not force and period_start in self._github_fetch_started:
+        fetch_key = self._github_fetch_key(period_start, period_end)
+        if not force and fetch_key in self._github_fetch_started:
             # A prior attempt already ran; do not loop.
             return
         self._start_github_period_worker(
             period_start=period_start,
             renewal_day=renewal_day,
             renewal_time=renewal_time,
+            period_end=period_end,
             use_cache=not force,
         )
 
     def _on_github_period_loaded(
-        self, gen: int, period_start: str, github: object
+        self, gen: int, period_start: str, fetch_key: str, github: object
     ) -> None:
         if gen != self._github_period_gen:
             return
         assert isinstance(github, GithubHabitsPreview)
         if github.available:
             self._remember_github_preview(github)
-            self._github_backoff_until.pop(period_start, None)
+            self._github_backoff_until.pop(fetch_key, None)
         elif self._github_message_looks_rate_limited(github.error_message):
-            self._github_backoff_until[period_start] = (
+            self._github_backoff_until[fetch_key] = (
                 monotonic() + self._github_rate_limit_backoff_s
             )
         if period_start != self._focused_github_period:
@@ -5789,12 +5726,12 @@ class SpendPopup(QFrame):
             self.adjustSize()
 
     def _on_github_period_failed(
-        self, gen: int, period_start: str, message: str
+        self, gen: int, period_start: str, fetch_key: str, message: str
     ) -> None:
         if gen != self._github_period_gen:
             return
         if self._github_message_looks_rate_limited(message):
-            self._github_backoff_until[period_start] = (
+            self._github_backoff_until[fetch_key] = (
                 monotonic() + self._github_rate_limit_backoff_s
             )
         if period_start != self._focused_github_period:
@@ -5840,8 +5777,8 @@ class SpendPopup(QFrame):
             self._clear_github_branch_loading(full_name)
             self.set_status("No billing period focused")
             return
-        period_start, renewal_day, renewal_time = meta
-        base = self._github_preview_for(period_start)
+        period_start, renewal_day, renewal_time, period_end = meta
+        base = self._github_preview_for(period_start, period_end=period_end)
         if base is None or not base.available:
             # No in-memory/disk period yet — fall back to a full collect once.
             self._clear_github_branch_loading(full_name)
@@ -5849,6 +5786,7 @@ class SpendPopup(QFrame):
                 period_start,
                 renewal_day=renewal_day,
                 renewal_time=renewal_time,
+                period_end=period_end,
                 force=True,
             )
             return

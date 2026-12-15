@@ -73,16 +73,19 @@ class MergeCommitTests(unittest.TestCase):
 
 
 class CommitDaySeriesTests(unittest.TestCase):
-    def test_commit_day_prefers_author_utc(self) -> None:
+    def test_commit_day_prefers_author_local_calendar(self) -> None:
         day = _commit_day(
             {
                 "commit": {
-                    "author": {"date": "2026-10-20T23:30:00Z"},
+                    "author": {"date": "2026-10-20T12:30:00Z"},
                     "committer": {"date": "2026-10-21T01:00:00Z"},
                 }
             }
         )
-        self.assertEqual(day, date(2026, 10, 20))
+        expected = (
+            datetime(2026, 10, 20, 12, 30, tzinfo=timezone.utc).astimezone().date()
+        )
+        self.assertEqual(day, expected)
 
     def test_build_daily_series_fills_gaps_and_cumulative(self) -> None:
         labels, daily, cumulative = _build_daily_commit_series(
@@ -107,6 +110,99 @@ class CollectGithubHabitsPreviewTests(unittest.TestCase):
             )
         self.assertFalse(preview.available)
         self.assertIn("gh CLI", preview.error_message)
+
+    def test_period_end_override_truncates_window(self) -> None:
+        """Plan-change stubs must not query through the natural period end."""
+        with (
+            patch(
+                "cursor_spend_tray.github_stats._viewer_login",
+                return_value="dev",
+            ),
+            patch(
+                "cursor_spend_tray.github_stats._search_authored_commits",
+                return_value=[],
+            ) as search,
+            patch(
+                "cursor_spend_tray.github_stats._fetch_pr_counts",
+                return_value=("dev", {}),
+            ) as prs,
+            patch("cursor_spend_tray.github_stats._save_cache"),
+            patch(
+                "cursor_spend_tray.github_stats._load_cache",
+                return_value=None,
+            ),
+        ):
+            preview = collect_github_habits_preview(
+                renewal_day=19,
+                renewal_time=time(20, 0),
+                use_cache=False,
+                now=datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc),
+                period_start=date(2026, 10, 19),
+                period_end=date(2026, 11, 14),
+            )
+
+        self.assertTrue(preview.available)
+        self.assertEqual(preview.period_start, "2026-10-19")
+        self.assertEqual(preview.period_end, "2026-11-14")
+        self.assertEqual(preview.period_label, "Oct 19–Nov 14, 2026")
+        search.assert_called_once()
+        # Truncated cut is renewal clock on the cut day (exclusive).
+        end_dt = search.call_args.kwargs["end_dt"]
+        self.assertEqual(end_dt.date(), date(2026, 11, 14))
+        self.assertEqual(end_dt.hour, 20)
+        prs.assert_called_once()
+        self.assertEqual(prs.call_args.kwargs["end_dt"], end_dt)
+
+    def test_renewal_clock_extends_natural_window_onto_reset_day(self) -> None:
+        """Events before the reset clock on renewal day stay in the ending period."""
+        from cursor_spend_tray.github_stats import _github_period_window
+
+        local = datetime.now().astimezone().tzinfo or timezone.utc
+        start_dt, end_dt, axis_end = _github_period_window(
+            date(2026, 11, 14),
+            renewal_day=14,
+            renewal_time=time(17, 30),
+            inclusive_end=None,
+        )
+        self.assertEqual(start_dt, datetime(2026, 11, 14, 17, 30, tzinfo=local))
+        self.assertEqual(end_dt, datetime(2026, 12, 14, 17, 30, tzinfo=local))
+        self.assertEqual(axis_end, date(2026, 12, 14))
+
+    def test_pr_counts_drop_created_after_renewal_clock(self) -> None:
+        from cursor_spend_tray.github_stats import _fetch_pr_counts
+
+        local = datetime.now().astimezone().tzinfo or timezone.utc
+        start_dt = datetime(2026, 11, 14, 17, 30, tzinfo=local)
+        end_dt = datetime(2026, 12, 14, 17, 30, tzinfo=local)
+        nodes = [
+            {
+                "createdAt": "2026-12-14T14:00:00+02:00",  # before 17:30
+                "repository": {"nameWithOwner": "acme/before"},
+            },
+            {
+                "createdAt": "2026-12-14T18:00:00+02:00",  # after 17:30
+                "repository": {"nameWithOwner": "acme/after"},
+            },
+        ]
+
+        def fake_graphql(query: str, variables: dict | None = None) -> dict:
+            del query, variables
+            return {
+                "viewer": {"login": "dev"},
+                "search": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    "nodes": nodes,
+                },
+            }
+
+        with patch(
+            "cursor_spend_tray.github_stats._run_gh_graphql",
+            side_effect=fake_graphql,
+        ):
+            login, counts = _fetch_pr_counts(start_dt=start_dt, end_dt=end_dt)
+
+        self.assertEqual(login, "dev")
+        self.assertEqual(counts, {"acme/before": 1})
 
     def test_sums_authored_commit_stats_on_selected_branch(self) -> None:
         discovered = [

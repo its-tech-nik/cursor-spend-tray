@@ -22,12 +22,20 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from .billing import period_end_for, period_label, period_start_for, short_period_label
+from .billing import (
+    period_end_for,
+    period_end_instant,
+    period_label,
+    period_range_label,
+    period_start_for,
+    period_start_instant,
+    short_period_label,
+)
 from .config import data_dir
 
 log = logging.getLogger(__name__)
 
-CACHE_VERSION = 9
+CACHE_VERSION = 10
 # Soft TTL for the *current* billing period on collect(..., use_cache=True).
 # Peek hydrate ignores this so the UI can paint instantly; historical periods
 # stay cached until prefs / renewal fingerprint change (or the file is cleared).
@@ -58,6 +66,7 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
+        createdAt
         repository { name nameWithOwner }
       }
     }
@@ -417,6 +426,7 @@ def _load_cache(
     prefs_fingerprint: str,
     max_age_s: float | None = _CACHE_MAX_AGE_S,
     now: float | None = None,
+    expected_period_end: date | None = None,
 ) -> GithubHabitsPreview | None:
     payload = _read_cache_payload()
     if payload is None:
@@ -430,6 +440,11 @@ def _load_cache(
         return None
     if entry.get("renewal_time") != _renewal_time_key(renewal_time):
         return None
+    if expected_period_end is not None:
+        cached_end = str(entry.get("period_end") or "").strip()
+        if cached_end and cached_end != expected_period_end.isoformat():
+            # Truncated vs natural window (plan-change stub) must not reuse.
+            return None
     if max_age_s is not None:
         age = _cache_age_s(entry, now=now)
         # Missing stamp or aged-out → miss so the worker revalidates.
@@ -628,17 +643,79 @@ def _viewer_login() -> str:
     return login
 
 
+def _parse_gh_datetime(raw: object) -> datetime | None:
+    """Parse a GitHub ISO timestamp into an aware UTC datetime."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    text = text.replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _github_period_window(
+    start: date,
+    *,
+    renewal_day: int,
+    renewal_time: time_of_day | None,
+    inclusive_end: date | None = None,
+) -> tuple[datetime, datetime, date]:
+    """Inclusive start / exclusive end instants + last calendar day on the axis.
+
+    Matches Cursor usage bucketing: events on the renewal day before the reset
+    clock belong to the period that is ending.
+    """
+    start_dt = period_start_instant(start, renewal_time=renewal_time)
+    natural_end_d = period_end_for(
+        start, renewal_day=renewal_day, renewal_time=renewal_time
+    )
+    natural_end_dt = period_end_instant(
+        start, renewal_day=renewal_day, renewal_time=renewal_time
+    )
+    if inclusive_end is not None and inclusive_end < natural_end_d:
+        # Plan-change stub: cut at this period's renewal clock on the cut day.
+        end_dt = period_start_instant(inclusive_end, renewal_time=renewal_time)
+        if end_dt <= start_dt:
+            end_dt = start_dt + timedelta(seconds=1)
+        axis_end = inclusive_end
+    else:
+        end_dt = natural_end_dt
+        axis_end = (
+            (end_dt - timedelta(milliseconds=1)).astimezone(start_dt.tzinfo).date()
+        )
+    return start_dt, end_dt, axis_end
+
+
+def _in_period_window(
+    when: datetime | None, *, start_dt: datetime, end_dt: datetime
+) -> bool:
+    if when is None:
+        return False
+    ts = when.astimezone(timezone.utc)
+    start_u = start_dt.astimezone(timezone.utc)
+    end_u = end_dt.astimezone(timezone.utc)
+    return start_u <= ts < end_u
+
+
 def _search_authored_commits(
     login: str,
     *,
-    period_start: date,
-    period_end: date,
+    start_dt: datetime,
+    end_dt: datetime,
 ) -> list[dict[str, Any]]:
-    """Authored commits in [start, end] — used to discover repos touched this period."""
-    q = (
-        f"author:{login} "
-        f"author-date:{period_start.isoformat()}..{period_end.isoformat()}"
-    )
+    """Authored commits in ``[start_dt, end_dt)`` — discover repos for the period."""
+    cal_start = start_dt.astimezone().date()
+    cal_end = (end_dt - timedelta(milliseconds=1)).astimezone().date()
+    if cal_end < cal_start:
+        cal_end = cal_start
+    q = f"author:{login} author-date:{cal_start.isoformat()}..{cal_end.isoformat()}"
     items: list[dict[str, Any]] = []
     page = 1
     while len(items) < _COMMIT_SOFT_CAP:
@@ -657,11 +734,16 @@ def _search_authored_commits(
         if page * _COMMIT_PAGE_SIZE >= total or len(batch) < _COMMIT_PAGE_SIZE:
             break
         page += 1
-    return items[:_COMMIT_SOFT_CAP]
+    # Search is day-granular; keep only commits inside the renewal clock window.
+    return [
+        item
+        for item in items[:_COMMIT_SOFT_CAP]
+        if _in_period_window(_commit_datetime(item), start_dt=start_dt, end_dt=end_dt)
+    ]
 
 
-def _commit_day(item: dict[str, Any]) -> date | None:
-    """Calendar day (UTC) of a commits-API item, preferring author date."""
+def _commit_datetime(item: dict[str, Any]) -> datetime | None:
+    """Author (else committer) timestamp of a commits-API item."""
     commit = item.get("commit")
     if not isinstance(commit, dict):
         return None
@@ -669,15 +751,18 @@ def _commit_day(item: dict[str, Any]) -> date | None:
         who = commit.get(key)
         if not isinstance(who, dict):
             continue
-        raw = who.get("date")
-        if not raw:
-            continue
-        text = str(raw).strip().replace("Z", "+00:00")
-        try:
-            return datetime.fromisoformat(text).astimezone(timezone.utc).date()
-        except ValueError:
-            continue
+        dt = _parse_gh_datetime(who.get("date"))
+        if dt is not None:
+            return dt
     return None
+
+
+def _commit_day(item: dict[str, Any]) -> date | None:
+    """Local calendar day of a commits-API item, preferring author date."""
+    dt = _commit_datetime(item)
+    if dt is None:
+        return None
+    return dt.astimezone().date()
 
 
 def _build_daily_commit_series(
@@ -719,11 +804,22 @@ def _is_merge_commit(item: dict[str, Any]) -> bool:
 
 def _fetch_pr_counts(
     *,
-    period_start: date,
-    period_end: date,
+    start_dt: datetime,
+    end_dt: datetime,
 ) -> tuple[str, dict[str, int]]:
-    """Return (login, full_name → authored PR count created in period)."""
-    search_q = f"author:@me type:pr created:{period_start.isoformat()}..{period_end.isoformat()}"
+    """Return (login, full_name → authored PR count created in ``[start_dt, end_dt)``).
+
+    GitHub search is day-granular (``created:YYYY-MM-DD``), so we pull the
+    calendar span then drop PRs whose ``createdAt`` falls outside the renewal
+    clock window.
+    """
+    cal_start = start_dt.astimezone().date()
+    cal_end = (end_dt - timedelta(milliseconds=1)).astimezone().date()
+    if cal_end < cal_start:
+        cal_end = cal_start
+    search_q = (
+        f"author:@me type:pr created:{cal_start.isoformat()}..{cal_end.isoformat()}"
+    )
     counts: dict[str, int] = {}
     login = ""
     after: str | None = None
@@ -740,6 +836,9 @@ def _fetch_pr_counts(
         if isinstance(batch, list):
             for node in batch:
                 if not isinstance(node, dict):
+                    continue
+                created = _parse_gh_datetime(node.get("createdAt"))
+                if not _in_period_window(created, start_dt=start_dt, end_dt=end_dt):
                     continue
                 repo = node.get("repository") or {}
                 if not isinstance(repo, dict):
@@ -758,15 +857,10 @@ def _fetch_pr_counts(
     return login, counts
 
 
-def _period_since_until(period_start: date, period_end: date) -> tuple[str, str]:
-    """GitHub commits API bounds: since inclusive-ish, until exclusive next midnight UTC."""
-    since = datetime(
-        period_start.year, period_start.month, period_start.day, tzinfo=timezone.utc
-    )
-    until_day = period_end + timedelta(days=1)
-    until = datetime(
-        until_day.year, until_day.month, until_day.day, tzinfo=timezone.utc
-    )
+def _period_since_until(start_dt: datetime, end_dt: datetime) -> tuple[str, str]:
+    """GitHub commits API bounds: ``since`` inclusive, ``until`` exclusive (UTC Z)."""
+    since = start_dt.astimezone(timezone.utc)
+    until = end_dt.astimezone(timezone.utc)
     return since.strftime("%Y-%m-%dT%H:%M:%SZ"), until.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -841,13 +935,13 @@ def _list_branch_commits(
     *,
     branch: str,
     author: str,
-    period_start: date,
-    period_end: date,
+    start_dt: datetime,
+    end_dt: datetime,
 ) -> list[dict[str, Any]]:
-    """Authored commits reachable from ``branch`` in the billing window."""
+    """Authored commits reachable from ``branch`` in ``[start_dt, end_dt)``."""
     if not _BRANCH_RE.fullmatch(branch):
         return []
-    since, until = _period_since_until(period_start, period_end)
+    since, until = _period_since_until(start_dt, end_dt)
     items: list[dict[str, Any]] = []
     page = 1
     while len(items) < _BRANCH_COMMITS_CAP:
@@ -871,7 +965,12 @@ def _list_branch_commits(
         if len(payload) < _BRANCH_COMMITS_PAGE:
             break
         page += 1
-    return items[:_BRANCH_COMMITS_CAP]
+    # ``until`` is exclusive in our window; still filter in case GH is inclusive.
+    return [
+        item
+        for item in items[:_BRANCH_COMMITS_CAP]
+        if _in_period_window(_commit_datetime(item), start_dt=start_dt, end_dt=end_dt)
+    ]
 
 
 def _branch_period_activity(
@@ -879,8 +978,8 @@ def _branch_period_activity(
     *,
     branch: str,
     author: str,
-    period_start: date,
-    period_end: date,
+    start_dt: datetime,
+    end_dt: datetime,
 ) -> tuple[int, int, int, dict[date, tuple[int, int, int]]]:
     """Return ``(commit_count, additions, deletions, by_day)`` on branch.
 
@@ -892,8 +991,8 @@ def _branch_period_activity(
         full_name,
         branch=branch,
         author=author,
-        period_start=period_start,
-        period_end=period_end,
+        start_dt=start_dt,
+        end_dt=end_dt,
     )
     non_merge_items = [c for c in commits if not _is_merge_commit(c) and c.get("sha")]
     non_merge = [(full_name, str(c.get("sha") or "")) for c in non_merge_items]
@@ -907,7 +1006,7 @@ def _branch_period_activity(
         additions += add
         deletions += dele
         day = _commit_day(item)
-        if day is None or day < period_start or day > period_end:
+        if day is None:
             continue
         bucket = by_day.setdefault(day, [0, 0, 0])
         bucket[0] += 1
@@ -970,8 +1069,8 @@ def _project_from_branch(
     preference: str,
     default_branch: str,
     pr_count: int,
-    period_start: date,
-    period_end: date,
+    start_dt: datetime,
+    end_dt: datetime,
 ) -> tuple[GithubProjectRow, dict[date, tuple[int, int, int]]]:
     pref = normalize_branch_preference(preference, default_branch=default_branch)
     track = resolve_track_branch(pref, default_branch)
@@ -979,8 +1078,8 @@ def _project_from_branch(
         full_name,
         branch=track,
         author=login,
-        period_start=period_start,
-        period_end=period_end,
+        start_dt=start_dt,
+        end_dt=end_dt,
     )
     return (
         GithubProjectRow(
@@ -1124,15 +1223,21 @@ def refresh_github_project_branch(
         return GithubHabitsPreview.unavailable(
             f"Invalid period start: {base.period_start}"
         )
+    inclusive_end: date | None = None
     if base.period_end:
         try:
-            end = date.fromisoformat(base.period_end)
+            inclusive_end = date.fromisoformat(base.period_end)
         except ValueError:
-            end = period_end_for(
-                start, renewal_day=renewal_day, renewal_time=renewal_time
-            )
-    else:
-        end = period_end_for(start, renewal_day=renewal_day, renewal_time=renewal_time)
+            inclusive_end = None
+    start_dt, end_dt, axis_end = _github_period_window(
+        start,
+        renewal_day=renewal_day,
+        renewal_time=renewal_time,
+        inclusive_end=inclusive_end,
+    )
+    label_end = inclusive_end or period_end_for(
+        start, renewal_day=renewal_day, renewal_time=renewal_time
+    )
 
     when = now or datetime.now().astimezone()
     today = when.astimezone().date()
@@ -1150,8 +1255,8 @@ def refresh_github_project_branch(
             preference=preference,
             default_branch=default_branch,
             pr_count=existing.pr_count,
-            period_start=start,
-            period_end=end,
+            start_dt=start_dt,
+            end_dt=end_dt,
         )
         projects[idx] = GithubProjectRow(
             name=existing.name,
@@ -1171,7 +1276,7 @@ def refresh_github_project_branch(
         day_labels, daily_commits, cumulative_commits = _build_daily_commit_series(
             _daily_commits_from_projects(projects),
             period_start=start,
-            period_end=end,
+            period_end=axis_end,
             as_of=today,
         )
     except RuntimeError as exc:
@@ -1186,7 +1291,7 @@ def refresh_github_project_branch(
         period_label=base.period_label
         or period_label(start, renewal_day=renewal_day, renewal_time=renewal_time),
         period_start=start.isoformat(),
-        period_end=end.isoformat(),
+        period_end=label_end.isoformat(),
         projects=tuple(projects),
         total_commits=sum(p.commit_count for p in projects),
         total_prs=sum(p.pr_count for p in projects),
@@ -1215,11 +1320,14 @@ def collect_github_habits_preview(
     now: datetime | None = None,
     branch_prefs: dict[str, str] | None = None,
     period_start: date | str | None = None,
+    period_end: date | str | None = None,
 ) -> GithubHabitsPreview:
     """Aggregate authored commits (per tracking branch) + PRs for a billing period.
 
     ``period_start`` selects a historical Cursor billing window; omit it for the
-    period containing ``now``. Results merge into the multi-period on-disk cache.
+    period containing ``now``. ``period_end`` overrides the natural inclusive
+    end (used when a plan change truncates the prior cycle). Results merge into
+    the multi-period on-disk cache.
     """
     t0 = time.perf_counter()
     when = now or datetime.now().astimezone()
@@ -1235,8 +1343,35 @@ def collect_github_habits_preview(
         )
     except ValueError as exc:
         return GithubHabitsPreview.unavailable(str(exc))
-    end = period_end_for(start, renewal_day=renewal_day, renewal_time=renewal_time)
-    label = period_label(start, renewal_day=renewal_day, renewal_time=renewal_time)
+    natural_end = period_end_for(
+        start, renewal_day=renewal_day, renewal_time=renewal_time
+    )
+    inclusive_end: date | None = None
+    if period_end is not None and str(period_end).strip():
+        try:
+            inclusive_end = _coerce_period_start(period_end)
+        except ValueError as exc:
+            return GithubHabitsPreview.unavailable(str(exc))
+        if inclusive_end < start:
+            inclusive_end = start
+    start_dt, end_dt, axis_end = _github_period_window(
+        start,
+        renewal_day=renewal_day,
+        renewal_time=renewal_time,
+        inclusive_end=inclusive_end,
+    )
+    # ``period_end`` stays the habits-aligned inclusive end (cache / focus key).
+    # The display label may extend onto the renewal day when the clock window does.
+    if inclusive_end is not None and inclusive_end < natural_end:
+        label_end = inclusive_end
+        label = period_range_label(start, label_end)
+    else:
+        label_end = natural_end
+        label = (
+            period_range_label(start, axis_end)
+            if axis_end != natural_end
+            else period_label(start, renewal_day=renewal_day, renewal_time=renewal_time)
+        )
     raw_prefs = branch_prefs if branch_prefs is not None else load_github_branch_prefs()
     prefs = {
         k: v
@@ -1247,7 +1382,7 @@ def collect_github_habits_preview(
         if k and "/" in k and v in BRANCH_PREFS
     }
     fingerprint = _prefs_fingerprint(prefs)
-    is_current_period = start == current_start
+    is_current_period = start == current_start and label_end == natural_end
 
     if use_cache:
         # Soft TTL only for the live period; historical months stay until prefs change.
@@ -1257,6 +1392,7 @@ def collect_github_habits_preview(
             period_start=start,
             prefs_fingerprint=fingerprint,
             max_age_s=_CACHE_MAX_AGE_S if is_current_period else None,
+            expected_period_end=label_end,
         )
         # Return whatever we have — even pre-day-stats entries — so graph clicks /
         # habits polls do not re-hammer gh. Callers that need day_stats can pass
@@ -1267,9 +1403,9 @@ def collect_github_habits_preview(
     try:
         login = _viewer_login()
         discovered_commits = _search_authored_commits(
-            login, period_start=start, period_end=end
+            login, start_dt=start_dt, end_dt=end_dt
         )
-        pr_login, pr_counts = _fetch_pr_counts(period_start=start, period_end=end)
+        pr_login, pr_counts = _fetch_pr_counts(start_dt=start_dt, end_dt=end_dt)
         if pr_login:
             login = pr_login
         repos = _discover_repos(discovered_commits, pr_counts)
@@ -1285,8 +1421,8 @@ def collect_github_habits_preview(
                 preference=preference,
                 default_branch=default_branch,
                 pr_count=int(pr_counts.get(full_name, 0)),
-                period_start=start,
-                period_end=end,
+                start_dt=start_dt,
+                end_dt=end_dt,
             )
             rows.append(row)
             for day, (count, _add, _dele) in by_day.items():
@@ -1315,7 +1451,7 @@ def collect_github_habits_preview(
         day_labels, daily_commits, cumulative_commits = _build_daily_commit_series(
             commits_by_day,
             period_start=start,
-            period_end=end,
+            period_end=axis_end,
             as_of=today,
         )
     except RuntimeError as exc:
@@ -1329,7 +1465,7 @@ def collect_github_habits_preview(
         login=login,
         period_label=label,
         period_start=start.isoformat(),
-        period_end=end.isoformat(),
+        period_end=label_end.isoformat(),
         projects=tuple(projects),
         total_commits=sum(p.commit_count for p in projects),
         total_prs=sum(p.pr_count for p in projects),

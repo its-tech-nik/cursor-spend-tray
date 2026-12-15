@@ -576,6 +576,27 @@ def discover_csv_families() -> dict[int, list[tuple[date, date, Path]]]:
     return families
 
 
+def _infer_change_date_from_families(
+    *,
+    active_day: int,
+    prev_day: int,
+    families: dict[int, list[tuple[date, date, Path]]],
+) -> date | None:
+    """First active-family period that starts after the prior family's last start.
+
+    Parallel re-exports of older active-day windows (fetched after a plan
+    change) are ignored — only periods that begin after the previous
+    renewal-day series are treated as the new era.
+    """
+    prev_files = families.get(prev_day) or []
+    active_files = families.get(active_day) or []
+    if not prev_files or not active_files:
+        return None
+    last_prev = max(start for start, _end, _path in prev_files)
+    candidates = [start for start, _end, _path in active_files if start > last_prev]
+    return min(candidates) if candidates else None
+
+
 def infer_subscription_eras(
     *,
     active_day: int,
@@ -585,8 +606,13 @@ def infer_subscription_eras(
 
     Previous family prefers the manual reset day when it differs from the
     active boundary and still has CSV files; otherwise the largest other
-    family. Change date prefers ``renewal_boundary_history``, then the auto
-    stamp date, then the earliest mtime of active-family files.
+    family. Change date prefers ``renewal_boundary_history``, then the first
+    active-family period after the prior family's last start, then the
+    earliest mtime of active-family files.
+
+    The live ``usage_reset_at_auto`` stamp is *not* used: it advances on every
+    normal renewal and would hide earlier post-change periods (e.g. last
+    month after a mid-cycle plan switch).
     """
     snap = snap or UsageSnapshot.load()
     families = discover_csv_families()
@@ -616,12 +642,10 @@ def infer_subscription_eras(
             change_date = datetime.fromtimestamp(entry.since).astimezone().date()
             break
 
-    if change_date is None and snap.usage_reset_at_auto is not None:
-        auto_day, _ = renewal_from_usage_reset(snap.usage_reset_at_auto)
-        if auto_day == active_day:
-            change_date = (
-                datetime.fromtimestamp(snap.usage_reset_at_auto).astimezone().date()
-            )
+    if change_date is None:
+        change_date = _infer_change_date_from_families(
+            active_day=active_day, prev_day=prev_day, families=families
+        )
 
     if change_date is None and active_day in families:
         mtimes = [path.stat().st_mtime for _, _, path in families[active_day]]
