@@ -73,6 +73,8 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    logging.getLogger(__name__).info("harness-test: startup logging marker")
+    logging.getLogger(__name__).info("harness-test: second startup logging marker")
 
     from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import QApplication, QMessageBox
