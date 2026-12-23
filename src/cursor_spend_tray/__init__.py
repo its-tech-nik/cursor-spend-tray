@@ -51,6 +51,7 @@ def _acquire_single_instance_lock():
 
     Plasma session restore plus XDG autostart can start the tray twice; the
     second process should exit quietly instead of registering another SNI icon.
+    Keep this lock on disk for the process lifetime so a restart still sees it.
     """
     from PyQt6.QtCore import QLockFile
 
