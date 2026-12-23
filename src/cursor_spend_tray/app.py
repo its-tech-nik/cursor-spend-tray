@@ -216,7 +216,7 @@ def tray_tooltip(snap: UsageSnapshot) -> tuple[str, str]:
     usage = _usage_phrase(snap)
     if usage:
         return "Cursor Spend", usage
-    return "Cursor Spend", "Waiting for first reading…"
+    return "Cursor Spend", "Waiting for the first usage reading…"
 
 
 def _usage_phrase(snap: UsageSnapshot) -> str:
